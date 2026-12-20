@@ -164,7 +164,8 @@ async function countAttempt(bucket: string, now: Date) {
 }
 
 async function login(request: Request, context: Context) {
-  const passcode = Netlify.env.get('FACILITATOR_CODE');
+  // FACILITATOR_CODE in Netlify overrides the workshop default.
+  const passcode = Netlify.env.get('FACILITATOR_CODE') || '1234';
   if (!passcode || !/^\d{4}$/.test(passcode)) return reply({ error: 'login_unavailable' }, 503);
   const body = await readObject(request);
   if (typeof body?.code !== 'string' || !/^\d{4}$/.test(body.code)) return reply({ error: 'invalid_code' }, 400);
