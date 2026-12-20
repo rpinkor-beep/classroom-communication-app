@@ -364,7 +364,7 @@ function renderSteps() {
 
 function renderCard() {
   const filled = steps.filter(item => item.what.trim() || item.who.trim());
-  byId('personal-card').innerHTML = `<div class="personal-top"><small>הלופר שלי · כרטיס אישי</small>
+  byId('personal-card').innerHTML = `<div class="personal-top"><img class="card-logo" src="/assets/matya-logo.png" alt="מתי״א יבנה"><small>הלופר שלי · כרטיס אישי</small>
     <h2>המנגינה שלי</h2><p>${safe(participant.name)}${participant.school ? ` · ${safe(participant.school)}` : ''}</p></div>
     <div class="personal-body"><h3>המהלך שאני מקדמת</h3><p>${moves.length > 1 ? moves.slice(1).map(move => safe(move.name)).join(' · ') : 'טרם נוסף מהלך.'}</p>
     <h3>המנגינה שלי במילים</h3><p>${statement(mixTracks(activeMove))}</p>
@@ -537,7 +537,7 @@ byId('save-card').addEventListener('click', async () => {
   try {
     const library = await loadImageLibrary();
     const card = byId('personal-card');
-    const blob = await library.toBlob(card, { pixelRatio: 2, backgroundColor: '#151e44', cacheBust: true });
+    const blob = await library.toBlob(card, { pixelRatio: 2, backgroundColor: '#fffdf8', cacheBust: true });
     const name = `הלופר שלי - ${participant.name || 'כרטיס'}.png`.replace(/[\\/:*?"<>|]/g, '');
     const file = new File([blob], name, { type: 'image/png' });
     if (navigator.canShare?.({ files: [file] })) {

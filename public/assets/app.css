@@ -496,3 +496,11 @@ dialog.detail::backdrop { background: #3a3326a6; }
 .person .namebtn { top: 9px; }
 .tb-vol { height: 16px; }
 .tb-vol span { line-height: 16px; }
+
+/* Matya Yavne logo */
+.brand { display: inline-flex; align-items: center; gap: 10px; }
+.brand .logo { height: 38px; width: auto; }
+.intro-logo { display: block; height: 92px; width: auto; margin: 0 auto 10px; }
+.personal-top { position: relative; }
+.card-logo { position: absolute; top: 14px; inset-inline-end: 16px; height: 54px; width: auto; background: #fffdf8e6; border-radius: 12px; padding: 4px 6px; }
+.presenting .brand .logo { height: 46px; }
