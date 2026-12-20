@@ -6,7 +6,7 @@ import {
   facilitatorSessions, loginLimits, participants,
   type ParticipantData, type ParticipantMove, type ParticipantStep, type ParticipantTrack,
 } from '../../db/schema.js';
-import { maxMoves, maxOptional, maxSteps, tracks as catalog } from '../../public/assets/catalog.mjs';
+import { maxCustom, maxMoves, maxOptional, maxSteps, tracks as catalog } from '../../public/assets/catalog.mjs';
 
 const facilitatorCookie = '__Host-looper-facilitator';
 const sessionSeconds = 10 * 60 * 60;
@@ -93,6 +93,7 @@ function parseTracks(value: unknown): ParticipantTrack[] | null {
     }
     seen.add(id);
   }
+  if (result.filter(track => track.name !== undefined).length > maxCustom) return null;
   for (const id of requiredTracks) {
     const track = result.find(item => item.id === id);
     if (!track || track.level < 10) return null;

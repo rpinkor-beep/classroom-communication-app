@@ -32,8 +32,13 @@ export const voiceNames = {
   pluck: 'גיטרה', shaker: 'שייקר', flute: 'חליל', event: 'אזעקה',
 };
 
+// From the sixth optional track on, voices repeat: each repeat ("variant") is shifted in time and pitch.
+const shiftOf = track => ((track.variant ?? 0) * 3) % steps;
+const pitchOf = track => [1, 0.5, 1.5, 0.75][(track.variant ?? 0) % 4];
+
 export function hits(track) {
-  const pattern = rhythms[track.voice] ?? [];
+  const shift = shiftOf(track);
+  const pattern = (rhythms[track.voice] ?? []).map(index => (index + shift) % steps);
   return track.seasonal ? pattern.filter(index => index < 16) : pattern;
 }
 
@@ -166,6 +171,24 @@ export function createLooper(canvas, getTracks, onState = () => {}, onPulse = ()
     drawing.fillText(String(currentLoop).padStart(2, '0'), center, center - size * 0.014);
     drawing.font = `500 ${Math.round(size * 0.03)}px Rubik, sans-serif`;
     drawing.fillText('לופ', center, center + size * 0.035);
+    // Overload message on the rings.
+    if (shownLoad > 0.78) {
+      const alpha = Math.min(1, (shownLoad - 0.78) / 0.1);
+      drawing.globalAlpha = alpha;
+      drawing.fillStyle = '#2a0a14d9';
+      const boxW = size * 0.78;
+      const boxH = size * 0.17;
+      drawing.beginPath();
+      drawing.roundRect?.(center - boxW / 2, center + size * 0.14, boxW, boxH, 14);
+      drawing.fill();
+      drawing.fillStyle = '#ffb3ba';
+      drawing.font = `800 ${Math.round(size * 0.058)}px Rubik, sans-serif`;
+      drawing.fillText('אי אפשר לשמוע 🙉', center, center + size * 0.2);
+      drawing.font = `500 ${Math.round(size * 0.036)}px Rubik, sans-serif`;
+      drawing.fillStyle = '#ffd9dc';
+      drawing.fillText('יותר מדי רצועות בעוצמה גבוהה', center, center + size * 0.265);
+      drawing.globalAlpha = 1;
+    }
     onPulse(pulse);
   }
 
@@ -240,7 +263,8 @@ export function createLooper(canvas, getTracks, onState = () => {}, onPulse = ()
     const volume = track.level / 100;
     const chord = chordAt(index);
     const pattern = rhythms[track.voice];
-    const position = pattern.indexOf(index);
+    const position = Math.max(0, pattern.indexOf((index - shiftOf(track) + steps) % steps));
+    const pitch = pitchOf(track);
     // Crowded mixes drift out of tune and out of time.
     const drift = () => (Math.random() - 0.5) * load * 70;
     const at = time + (load > 0.1 ? Math.random() * load * 0.02 : 0);
@@ -263,30 +287,30 @@ export function createLooper(canvas, getTracks, onState = () => {}, onPulse = ()
         });
         break;
       case 'marimba': {
-        const frequency = chord.tones[melody[position % melody.length]] * 2;
+        const frequency = chord.tones[melody[position % melody.length]] * 2 * pitch;
         tone(at, { frequency, peak: 0.2 * volume, length: 0.35, detune: drift(), send: 0.3 });
         tone(at, { frequency: frequency * 4, peak: 0.04 * volume, length: 0.06, send: 0.1 });
         break;
       }
       case 'chimes': {
-        const frequency = chord.tones[(position + 2) % 4] * 4;
+        const frequency = chord.tones[(position + 2) % 4] * 4 * pitch;
         tone(at, { frequency, peak: 0.08 * volume, length: 1.4, detune: drift(), send: 0.6 });
         tone(at, { frequency: frequency * 2.76, peak: 0.025 * volume, length: 0.7, send: 0.6 });
         break;
       }
       case 'pluck':
         chord.tones.slice(0, 3).forEach((frequency, n) => tone(at + n * 0.012, {
-          type: 'sawtooth', frequency: frequency * 2, detune: drift(), peak: 0.06 * volume, length: 0.18,
+          type: 'sawtooth', frequency: frequency * 2 * pitch, detune: drift(), peak: 0.06 * volume, length: 0.18,
           filter: { type: 'lowpass', frequency: 2400 }, q: 2, send: 0.25,
         }));
         break;
       case 'shaker': {
         const accent = index % 4 === 3 ? 1 : 0.55;
-        noiseHit(at, { peak: 0.14 * volume * accent, length: 0.07, attack: 0.008, filter: { type: 'bandpass', frequency: 7000 }, q: 1.5, send: 0.1 });
+        noiseHit(at, { peak: 0.14 * volume * accent, length: 0.07, attack: 0.008, filter: { type: 'bandpass', frequency: 7000 * pitch }, q: 1.5, send: 0.1 });
         break;
       }
       case 'flute': {
-        const frequency = chord.tones[position % 2 ? 2 : 1] * 2;
+        const frequency = chord.tones[position % 2 ? 2 : 1] * 2 * pitch;
         tone(at, { type: 'triangle', frequency, peak: 0.07 * volume, length: beat * 7, attack: 0.09, vibrato: 4, detune: drift(), send: 0.45 });
         noiseHit(at, { peak: 0.012 * volume, length: 0.12, filter: { type: 'bandpass', frequency: frequency * 2 }, q: 3, send: 0.2 });
         break;

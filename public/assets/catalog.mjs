@@ -20,7 +20,8 @@ export const tracks = [
 ];
 
 export const customColor = '#e8e1ff';
-export const maxOptional = 5;
+export const maxOptional = 24; // the whole bank (14) plus up to 10 tracks of their own
+export const maxCustom = 10;
 export const maxMoves = 3;
 export const maxSteps = 8;
 export const endpoint = '/api/workshop';
@@ -35,8 +36,12 @@ export function loadOf(levels) {
   const total = levels.reduce((sum, level) => sum + level, 0);
   return Math.max(0, Math.min(1, (total - loadStart) / loadSpan));
 }
+export function loadLevel(load) {
+  if (load < 0.15) return 'lo';
+  if (load < 0.45) return 'mid';
+  if (load < 0.8) return 'hi';
+  return 'max';
+}
 export function loadLabel(load) {
-  if (load < 0.15) return 'מאוזן';
-  if (load < 0.5) return 'מלא';
-  return 'עמוס';
+  return { lo: 'מאוזן', mid: 'מלא', hi: 'עמוס', max: 'אי אפשר לשמוע 🙉' }[loadLevel(load)];
 }

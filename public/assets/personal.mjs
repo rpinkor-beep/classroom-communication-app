@@ -1,5 +1,5 @@
-import { tracks as catalog, maxOptional, maxMoves, maxSteps, endpoint, loadOf, loadLabel } from './catalog.mjs';
-import { createLooper, fixedVoices, optionalVoices, voiceNames } from './audio.mjs';
+import { tracks as catalog, maxCustom, maxMoves, maxSteps, endpoint, loadOf, loadLabel, loadLevel } from './catalog.mjs';
+import { createLooper, fixedVoices, optionalVoices } from './audio.mjs';
 
 const byId = id => document.getElementById(id);
 const safe = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -33,7 +33,7 @@ function save() {
   try {
     localStorage.setItem(storageKey, JSON.stringify({
       participant, step, customIndex,
-      tracks: baseline.map(({ id, name, level, custom, voice, color }) => ({ id, name, level, custom, voice, color })),
+      tracks: baseline.map(({ id, name, level, custom, voice, variant, color }) => ({ id, name, level, custom, voice, variant, color })),
       moves: moves.slice(1).map(move => ({ name: move.name, levels: [...move.levels], seasonal: [...move.seasonal] })),
       activeMove: moves.indexOf(activeMove),
       steps,
@@ -52,10 +52,10 @@ function restore() {
       const fixed = baseline.find(item => item.fixed && item.id === track.id);
       if (fixed) { fixed.level = Math.max(10, Number(track.level) || fixed.level); return; }
       const fromBank = choices.find(item => item.id === track.id);
-      if ((fromBank || track.custom) && baseline.filter(item => !item.fixed).length < maxOptional) {
+      if ((fromBank || track.custom) && !baseline.some(item => item.id === track.id)) {
         baseline.push({
           id: track.id, name: fromBank ? fromBank.name : String(track.name), custom: Boolean(track.custom),
-          level: Number(track.level) || 0, voice: track.voice, color: fromBank ? fromBank.color : track.color,
+          level: Number(track.level) || 0, voice: track.voice, variant: Number(track.variant) || 0, color: fromBank ? fromBank.color : track.color,
         });
       }
     });
@@ -148,16 +148,21 @@ function renderMeter() {
   byId('meter-fill').style.width = `${Math.max(4, load * 100)}%`;
   byId('meter-fill').style.background = `hsl(${150 - 150 * load} 85% 55%)`;
   byId('meter-text').textContent = loadLabel(load);
+  byId('meter').dataset.level = loadLevel(load);
 }
 
 const optionalCount = () => baseline.filter(track => !track.fixed).length;
 
 function addTrack(entry) {
-  if (optionalCount() >= maxOptional) return;
-  const voice = optionalVoices.find(name => !baseline.some(track => track.voice === name));
-  const color = entry.custom ? customColors.find(item => !baseline.some(track => track.color === item)) : entry.color;
-  baseline.push({ id: entry.id, name: entry.name, custom: Boolean(entry.custom), level: 60, voice, color });
-  byId('ring-note').textContent = `נוספה רצועה: ${entry.name} · הכלי שלה: ${voiceNames[voice]}.`;
+  // Each new track gets the first free sound: five instruments, then the same ones shifted in pitch and time.
+  let slot = 0;
+  while (baseline.some(track => !track.fixed && track.voice === optionalVoices[slot % optionalVoices.length] && (track.variant ?? 0) === Math.floor(slot / optionalVoices.length))) slot += 1;
+  const voice = optionalVoices[slot % optionalVoices.length];
+  const variant = Math.floor(slot / optionalVoices.length);
+  const customCount = baseline.filter(track => track.custom).length;
+  const color = entry.custom ? customColors[customCount % customColors.length] : entry.color;
+  baseline.push({ id: entry.id, name: entry.name, custom: Boolean(entry.custom), level: 60, voice, variant, color });
+  byId('ring-note').textContent = `נוספה רצועה: ${entry.name}. הקשיבי איך היא משנה את המנגינה.`;
   render();
   queueSync();
   if (!manuallyStopped) startAudio();
@@ -174,15 +179,15 @@ function removeTrack(id) {
 
 function renderBank() {
   const count = optionalCount();
-  const atLimit = count >= maxOptional;
+  const customLimit = baseline.filter(track => track.custom).length >= maxCustom;
   byId('bank').innerHTML = choices.map(entry => {
     const chosen = baseline.find(track => track.id === entry.id);
-    return `<button class="chipbtn${chosen ? ' on' : ''}" data-track="${entry.id}" type="button" aria-pressed="${Boolean(chosen)}" style="--track:${entry.color}"${!chosen && atLimit ? ' disabled' : ''}>${safe(entry.name)}</button>`;
+    return `<button class="chipbtn${chosen ? ' on' : ''}" data-track="${entry.id}" type="button" aria-pressed="${Boolean(chosen)}" style="--track:${entry.color}">${safe(entry.name)}</button>`;
   }).join('');
-  byId('track-count').textContent = `נבחרו ${count} רצועות נלוות מתוך ${maxOptional} · ועוד שלוש קבועות${atLimit ? ' · כדי להחליף, הסירי רצועה' : ''}`;
+  byId('track-count').textContent = `נבחרו ${count} רצועות נלוות · ועוד שלוש קבועות`;
   byId('track-count').classList.remove('error');
-  byId('custom-name').disabled = atLimit;
-  byId('custom-form').querySelector('button').disabled = atLimit;
+  byId('custom-name').disabled = customLimit;
+  byId('custom-form').querySelector('button').disabled = customLimit;
 }
 
 function renderTrackRows() {
@@ -198,7 +203,6 @@ function renderTrackRows() {
     const tag = track.fixed ? 'קבועה' : isEvent ? 'אירוע' : '';
     row.innerHTML = `<div class="track-heading"><span class="led" data-led="${track.id}"></span>
       <span class="track-name">${safe(track.name)}</span>${tag ? `<span class="tag">${tag}</span>` : ''}
-      <span class="voice">${voiceNames[track.voice] ?? ''}</span>
       <span class="track-value">${track.level ? `${track.level}%` : 'כבויה'}</span></div>
       <input class="slider" type="range" min="${track.fixed ? 10 : 0}" max="100" step="5" value="${track.level}" aria-label="עוצמת ${safe(track.name)}" ${(mode === 1 && activeMove === referenceMix) ? 'disabled' : ''}>`;
     const options = document.createElement('div');
@@ -302,7 +306,7 @@ function statement(tracks) {
   const names = live.slice(0, 2).map(track => `<strong>${safe(track.name)}</strong>`).join(' ו־');
   const quietest = live.length > 2 ? `, ובעוצמה הנמוכה ביותר: <strong>${safe(live.at(-1).name)}</strong>` : '';
   const load = loadOf(tracks.map(track => track.level));
-  const verdict = load >= 0.5 ? ' התמהיל עמוס. איזו רצועה אפשר להנמיך?' : load >= 0.15 ? ' התמהיל מלא, אבל עוד נשמע.' : ' התמהיל מאוזן.';
+  const verdict = { lo: ' התמהיל מאוזן.', mid: ' התמהיל מלא, אבל עוד נשמע.', hi: ' התמהיל עמוס. איזו רצועה אפשר להנמיך?', max: ' אי אפשר לשמוע אף רצועה. מה אפשר להנמיך או להשהות?' }[loadLevel(load)];
   return `הרצועות הבולטות בתמהיל: ${names}${quietest}.${verdict}`;
 }
 
@@ -513,6 +517,44 @@ byId('show-card').addEventListener('click', () => {
   byId('result').scrollIntoView({ block: 'start', behavior: 'smooth' });
 });
 window.addEventListener('online', () => queueSync(100));
+
+// ---------- facilitator entry from the looper page ----------
+byId('open-facilitator').addEventListener('click', () => {
+  byId('facilitator-status').textContent = '';
+  byId('facilitator-dialog').showModal();
+  byId('facilitator-code').focus();
+});
+byId('facilitator-close').addEventListener('click', () => byId('facilitator-dialog').close());
+byId('facilitator-login').addEventListener('submit', async event => {
+  event.preventDefault();
+  const input = byId('facilitator-code');
+  const status = byId('facilitator-status');
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled = true;
+  status.classList.remove('error');
+  status.textContent = 'בודקת…';
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: input.value.trim() }), signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      status.classList.add('error');
+      status.textContent = response.status === 429 ? 'יותר מדי ניסיונות. נסי שוב בעוד כמה דקות.' : 'הקוד אינו נכון.';
+      input.select();
+      return;
+    }
+    const data = await response.json().catch(() => ({}));
+    try { if (data.token) sessionStorage.setItem('looper-facilitator-token', data.token); } catch { /* cookie still works */ }
+    looper.stop();
+    location.href = '/facilitator/';
+  } catch {
+    status.classList.add('error');
+    status.textContent = 'אין חיבור. נסי שוב.';
+  } finally {
+    button.disabled = false;
+  }
+});
 
 // ---------- start ----------
 restore();

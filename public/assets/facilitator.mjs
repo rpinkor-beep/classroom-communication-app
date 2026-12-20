@@ -1,5 +1,5 @@
-import { tracks as catalog, trackInfo, endpoint, loadOf, loadLabel } from './catalog.mjs';
-import { createLooper, fixedVoices, optionalVoices, voiceNames } from './audio.mjs';
+import { tracks as catalog, trackInfo, endpoint, loadOf, loadLabel, loadLevel } from './catalog.mjs';
+import { createLooper, fixedVoices, optionalVoices } from './audio.mjs';
 
 const byId = id => document.getElementById(id);
 const safe = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -34,9 +34,11 @@ function playable(person) {
     const info = trackInfo(track.id);
     const fixedIndex = fixedIds.indexOf(track.id);
     if (fixedIndex >= 0) return { id: track.id, name: info.name, level: track.level, fixed: true, voice: fixedVoices[fixedIndex], color: info.color };
-    const voice = optionalVoices[optionalIndex++ % optionalVoices.length];
-    if (info) return { id: track.id, name: info.name, level: track.level, voice, color: info.color };
-    return { id: track.id, name: track.name, custom: true, level: track.level, voice, color: customColors[customIndex++ % customColors.length] };
+    const slot = optionalIndex++;
+    const voice = optionalVoices[slot % optionalVoices.length];
+    const variant = Math.floor(slot / optionalVoices.length);
+    if (info) return { id: track.id, name: info.name, level: track.level, voice, variant, color: info.color };
+    return { id: track.id, name: track.name, custom: true, level: track.level, voice, variant, color: customColors[customIndex++ % customColors.length] };
   });
 }
 
@@ -145,10 +147,10 @@ function personCard(person) {
       <div class="person-title">
         ${shown ? `<b>${safe(person.name)}</b><small>${safe(person.school)}</small>` : `<b>משתתפת ${person.number}</b>`}
       </div>
-      <div class="person-tags"><span class="load ${load >= 0.5 ? 'hi' : load >= 0.15 ? 'mid' : 'lo'}">${loadLabel(load)}</span><span class="stage">${stageNames[person.stage]}</span>${person.data.moves.length ? `<span class="stage">${person.data.moves.length} מהלכים</span>` : ''}${steps ? `<span class="stage">${steps} צעדים</span>` : ''}</div>
+      <div class="person-tags"><span class="load ${loadLevel(load)}">${loadLabel(load)}</span><span class="stage">${stageNames[person.stage]}</span>${person.data.moves.length ? `<span class="stage">${person.data.moves.length} מהלכים</span>` : ''}${steps ? `<span class="stage">${steps} צעדים</span>` : ''}</div>
       <div class="person-top">${top.map(track => `<span style="--track:${track.color}"><i></i>${safe(track.name)}</span>`).join('')}</div>
     </div>
-    <button class="namebtn" type="button" data-name="${person.id}" aria-pressed="${shown}">${shown ? 'הסתרה' : 'שם'}</button>
+    <button class="namebtn" type="button" data-name="${person.id}" aria-pressed="${shown}">${shown ? 'הסתרה' : 'שם ומסגרת'}</button>
   </article>`;
 }
 
@@ -166,8 +168,8 @@ function renderDetail() {
   const moves = person.data.moves;
   byId('detail-body').innerHTML = `
     <header class="detail-head">
-      <div>${shown ? `<h2>${safe(person.name)}</h2><p>${safe(person.school)}</p>` : `<h2>משתתפת ${person.number}</h2><p>השם מוסתר</p>`}</div>
-      <button class="namebtn" type="button" data-name="${person.id}" aria-pressed="${shown}">${shown ? 'הסתרה' : 'שם'}</button>
+      <div>${shown ? `<h2>${safe(person.name)}</h2><p>${safe(person.school)}</p>` : `<h2>משתתפת ${person.number}</h2><p>השם והמסגרת מוסתרים</p>`}</div>
+      <button class="namebtn" type="button" data-name="${person.id}" aria-pressed="${shown}">${shown ? 'הסתרה' : 'שם ומסגרת'}</button>
     </header>
     <div class="detail-grid">
       <div class="detail-player">
@@ -177,7 +179,7 @@ function renderDetail() {
       </div>
       <div>
         <h3>הרצועות (${stageNames[0]})</h3>
-        <div class="detail-tracks">${tracks.map(track => `<div class="dt" style="--track:${track.color}"><span class="dt-name">${safe(track.name)}${track.fixed ? ' <span class="tag">קבועה</span>' : ''}<small>${voiceNames[track.voice] ?? ''}</small></span><span class="dt-bar"><i style="width:${track.level}%"></i></span><b>${track.level}%</b></div>`).join('')}</div>
+        <div class="detail-tracks">${tracks.map(track => `<div class="dt" style="--track:${track.color}"><span class="dt-name">${safe(track.name)}${track.fixed ? ' <span class="tag">קבועה</span>' : ''}</span><span class="dt-bar"><i style="width:${track.level}%"></i></span><b>${track.level}%</b></div>`).join('')}</div>
         <h3>המהלכים (${stageNames[1]})</h3>
         ${moves.length ? moves.map(move => `<div class="move"><b>${safe(move.name)}</b>${move.event ? '<span class="tag hot">אירוע לא מתוכנן</span>' : ''}
           <div class="move-bars">${(move.event ? [...tracks, { id: 'surprise', name: 'אירוע שלא היה בתוכנית', color: '#ff3b3b', level: 0 }] : tracks).map(track => { const level = move.levels[track.id] ?? 0; const delta = level - track.level; return `<span title="${safe(track.name)}: ${level}%" style="--track:${track.color};--h:${level}%"><i></i>${delta ? `<em>${delta > 0 ? '+' : ''}${delta}</em>` : ''}</span>`; }).join('')}</div></div>`).join('') : '<p class="muted">טרם נוסף מהלך.</p>'}
@@ -323,7 +325,7 @@ byId('names').addEventListener('click', () => {
   showAllNames = !showAllNames;
   if (!showAllNames) revealed.clear();
   byId('names').setAttribute('aria-pressed', String(showAllNames));
-  byId('names').textContent = showAllNames ? '🙈 הסתרת שמות' : '👁 שמות';
+  byId('names').textContent = showAllNames ? '🙈 הסתרת שמות' : '👁 כל השמות';
   renderPeople();
   if (byId('detail').open) renderDetail();
 });
@@ -336,7 +338,7 @@ byId('present').addEventListener('click', () => {
     showAllNames = false;
     revealed.clear();
     byId('names').setAttribute('aria-pressed', 'false');
-    byId('names').textContent = '👁 שמות';
+    byId('names').textContent = '👁 כל השמות';
     renderPeople();
     document.documentElement.requestFullscreen?.().catch(() => {});
   } else if (document.fullscreenElement) {
@@ -352,7 +354,7 @@ function toggleName(id) {
   if (showAllNames) {
     showAllNames = false;
     byId('names').setAttribute('aria-pressed', 'false');
-    byId('names').textContent = '👁 שמות';
+    byId('names').textContent = '👁 כל השמות';
     people.forEach(person => revealed.add(person.id));
     revealed.delete(id);
   } else if (revealed.has(id)) revealed.delete(id);

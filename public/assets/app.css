@@ -281,7 +281,9 @@ td:first-child { min-width: 120px; }
 .person-tags span { font: 600 11.5px/1.5 var(--heading); padding: 1px 8px; border-radius: 99px; background: #ffffff12; color: var(--text); }
 .load.lo { background: #3ee0b52e !important; color: #7ff0d0 !important; }
 .load.mid { background: #ffc43d2e !important; color: #ffd978 !important; }
-.load.hi { background: #ff5c6c33 !important; color: #ff9aa3 !important; }
+.load.hi { background: #ff8a5c33 !important; color: #ffb48f !important; }
+.load.max { background: #ff3b5c55 !important; color: #fff !important; }
+.meter[data-level="max"] b { color: #ff9aa3; }
 .person-top { display: grid; gap: 2px; }
 .person-top span { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person-top i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--track); margin-inline-end: 6px; }
@@ -339,3 +341,9 @@ dialog.detail::backdrop { background: #04081acc; backdrop-filter: blur(6px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
 }
+
+.linkbtn.small { font-size: 13px; padding: 2px 4px; color: var(--muted); text-decoration: none; }
+.linkbtn.small:hover { color: var(--accent); }
+dialog.small-dialog { width: min(420px, calc(100vw - 24px)); }
+.small-dialog h2 { font-size: 24px; margin-bottom: 4px; padding-inline-start: 46px; }
+.small-dialog label { display: block; margin-bottom: 6px; font: 600 14px var(--heading); }
