@@ -347,3 +347,22 @@ dialog.detail::backdrop { background: #04081acc; backdrop-filter: blur(6px); }
 dialog.small-dialog { width: min(420px, calc(100vw - 24px)); }
 .small-dialog h2 { font-size: 24px; margin-bottom: 4px; padding-inline-start: 46px; }
 .small-dialog label { display: block; margin-bottom: 6px; font: 600 14px var(--heading); }
+
+.save-row { justify-content: flex-start; margin-top: 12px; }
+@media print {
+  body.printing-card { background: #fff !important; padding: 0; }
+  body.printing-card .shell > *:not(.result), body.printing-card .think, body.printing-card .save-row, body.printing-card #save-status, body.printing-card .intro, body.printing-card dialog { display: none !important; }
+  body.printing-card .personal-card { box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+/* facilitator discussion questions */
+.questions-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 4vh 5vw; background: radial-gradient(900px 600px at 50% 0, #3ee0b52e, transparent 60%), #070b1c; overflow: auto; }
+.questions-inner { width: min(1100px, 100%); }
+.questions-inner h2 { font-size: clamp(30px, 4vw, 56px); font-weight: 800; margin-bottom: 6px; background: linear-gradient(90deg, #fff, #b6fbe8, #a9c8ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.questions-inner > p { color: var(--muted); font: 500 clamp(15px, 1.4vw, 20px) var(--heading); margin-bottom: 3vh; }
+.q-list { list-style: none; padding: 0; display: grid; gap: 2.2vh; counter-reset: q; }
+.q-list li { counter-increment: q; display: flex; gap: 22px; align-items: center; padding: 2.4vh 28px; border-radius: 24px; border: 1px solid var(--line2); background: #ffffff0d; font: 700 clamp(20px, 2.6vw, 40px)/1.35 var(--heading); cursor: pointer; transition: opacity .25s, transform .25s, background .25s; }
+.q-list li::before { content: counter(q); flex: none; width: 1.7em; height: 1.7em; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #04122a; font-weight: 800; }
+.q-list.focus li { opacity: .28; }
+.q-list.focus li.on { opacity: 1; transform: scale(1.02); background: #3ee0b51f; border-color: #3ee0b588; }
+.questions-overlay .close { position: fixed; top: 18px; inset-inline-start: 18px; width: 48px; height: 48px; font-size: 20px; }
+.questions-hint { margin-top: 2.4vh; color: var(--muted); font-size: 14px; }

@@ -1,4 +1,4 @@
-import { tracks as catalog, trackInfo, endpoint, loadOf, loadLabel, loadLevel } from './catalog.mjs';
+import { tracks as catalog, reflectionQuestions, trackInfo, endpoint, loadOf, loadLabel, loadLevel } from './catalog.mjs';
 import { createLooper, fixedVoices, optionalVoices } from './audio.mjs';
 
 const byId = id => document.getElementById(id);
@@ -347,6 +347,24 @@ byId('present').addEventListener('click', () => {
 });
 
 byId('sort').addEventListener('change', renderTrackBars);
+
+// Discussion questions: full-screen, one can be highlighted.
+byId('q-list').innerHTML = reflectionQuestions.map(question => `<li tabindex="0">${safe(question)}</li>`).join('');
+function focusQuestion(item) {
+  const list = byId('q-list');
+  const already = item.classList.contains('on');
+  list.querySelectorAll('li').forEach(li => li.classList.remove('on'));
+  list.classList.toggle('focus', !already);
+  if (!already) item.classList.add('on');
+}
+byId('q-list').addEventListener('click', event => { const item = event.target.closest('li'); if (item) focusQuestion(item); });
+byId('q-list').addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); focusQuestion(event.target.closest('li')); } });
+byId('show-questions').addEventListener('click', () => {
+  byId('questions-overlay').hidden = false;
+  byId('questions-close').focus();
+});
+byId('questions-close').addEventListener('click', () => { byId('questions-overlay').hidden = true; byId('show-questions').focus(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && !byId('questions-overlay').hidden) byId('questions-overlay').hidden = true; });
 byId('group-play').addEventListener('click', () => { detailLooper?.stop(); groupLooper.start().catch(() => alert('לא ניתן להפעיל שמע. בדקי שהשמע במכשיר פועל.')); });
 byId('group-stop').addEventListener('click', () => groupLooper.stop());
 

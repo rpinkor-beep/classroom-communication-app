@@ -19,6 +19,12 @@ export const tracks = [
   { id: 'initiatives', name: 'הובלת יוזמות ייחודיות', color: '#ff9ec4' },
 ];
 
+export const reflectionQuestions = [
+  'איזו רצועה מתנגנת אצלי חזק מדי ביחס לחשיבות שאני מייחסת לה?',
+  'איזו רצועה לא נשמעת, והייתי רוצה שתישמע?',
+  'איזו רצועה נוספת משפיעה על המנגינה שלי ולא הופיעה בבנק ההיגדים?',
+];
+
 export const customColor = '#e8e1ff';
 export const maxOptional = 24; // the whole bank (14) plus up to 10 tracks of their own
 export const maxCustom = 10;

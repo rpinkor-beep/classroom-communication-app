@@ -1,4 +1,4 @@
-import { tracks as catalog, maxCustom, maxMoves, maxSteps, endpoint, loadOf, loadLabel, loadLevel } from './catalog.mjs';
+import { tracks as catalog, reflectionQuestions, maxCustom, maxMoves, maxSteps, endpoint, loadOf, loadLabel, loadLevel } from './catalog.mjs';
 import { createLooper, fixedVoices, optionalVoices } from './audio.mjs';
 
 const byId = id => document.getElementById(id);
@@ -66,6 +66,11 @@ function restore() {
   if (Number.isInteger(saved.activeMove) && saved.activeMove > 0 && moves[saved.activeMove]) activeMove = moves[saved.activeMove];
   if (Array.isArray(saved.steps) && saved.steps.length) steps = saved.steps.slice(0, maxSteps).map(item => ({ what: String(item.what || ''), who: String(item.who || '') }));
   if ([0, 1, 2].includes(saved.step)) step = saved.step;
+  // Sounds are assigned again in order, so a page saved by an older version still plays.
+  baseline.filter(track => !track.fixed).forEach((track, slot) => {
+    track.voice = optionalVoices[slot % optionalVoices.length];
+    track.variant = Math.floor(slot / optionalVoices.length);
+  });
 }
 
 // ---------- live sync with the facilitator board ----------
@@ -511,6 +516,48 @@ byId('add-step').addEventListener('click', () => {
 });
 byId('play').addEventListener('click', () => { manuallyStopped = false; startAudio(); });
 byId('stop').addEventListener('click', () => { manuallyStopped = true; looper.stop(); });
+byId('questions').innerHTML = reflectionQuestions.map(question => `<li>${safe(question)}</li>`).join('');
+
+let imageLibrary;
+function loadImageLibrary() {
+  imageLibrary ||= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/assets/vendor/html-to-image.js';
+    script.onload = () => window.htmlToImage ? resolve(window.htmlToImage) : reject(new Error('missing'));
+    script.onerror = reject;
+    document.head.append(script);
+  });
+  return imageLibrary;
+}
+
+byId('save-card').addEventListener('click', async () => {
+  const status = byId('save-status');
+  status.classList.remove('error');
+  status.textContent = 'מכינה תמונה…';
+  try {
+    const library = await loadImageLibrary();
+    const card = byId('personal-card');
+    const blob = await library.toBlob(card, { pixelRatio: 2, backgroundColor: '#151e44', cacheBust: true });
+    const name = `הלופר שלי - ${participant.name || 'כרטיס'}.png`.replace(/[\\/:*?"<>|]/g, '');
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'הלופר שלי' }).catch(() => {});
+    } else {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    }
+    status.textContent = 'הכרטיס נשמר ✓ (בטלפון: ״שמירת תמונה״ בחלון השיתוף).';
+  } catch {
+    status.classList.add('error');
+    status.textContent = 'השמירה כתמונה לא הצליחה. אפשר להשתמש ב״הדפסה / PDF״ או בצילום מסך.';
+  }
+});
+byId('print-card').addEventListener('click', () => { document.body.classList.add('printing-card'); window.print(); });
+window.addEventListener('afterprint', () => document.body.classList.remove('printing-card'));
+
 byId('show-card').addEventListener('click', () => {
   renderCard();
   byId('result').hidden = false;

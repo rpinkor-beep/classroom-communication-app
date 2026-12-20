@@ -48,6 +48,7 @@
     <div class="board-controls">
       <button class="btn" id="names" type="button" aria-pressed="false">👁 כל השמות</button>
       <button class="btn primary" id="present" type="button" aria-pressed="false">מצב הקרנה</button>
+      <button class="btn questions-btn" id="show-questions" type="button">💬 שאלות לדיון</button>
       <button class="btn ghost" id="logout" type="button">יציאה</button>
       <button class="btn ghost danger" id="reset" type="button">ניקוי נתוני הסדנה</button>
     </div>
@@ -92,6 +93,16 @@
       </section>
     </div>
   </section>
+
+  <div class="questions-overlay" id="questions-overlay" hidden role="dialog" aria-modal="true" aria-label="שאלות לדיון">
+    <button class="iconbtn close" type="button" id="questions-close" aria-label="סגירה">✕</button>
+    <div class="questions-inner">
+      <h2>רגע לחשיבה</h2>
+      <p>שלוש שאלות לדיון במליאה</p>
+      <ol class="q-list" id="q-list"></ol>
+      <p class="questions-hint">לחיצה על שאלה מדגישה אותה · Esc לסגירה</p>
+    </div>
+  </div>
 
   <dialog class="detail" id="detail">
     <div class="detail-inner">

@@ -12,25 +12,32 @@ const chords = [
 ];
 const chordAt = index => chords[Math.floor(index / 8) % 4];
 
+const midi = note => 440 * 2 ** ((note - 69) / 12);
+// Notes (MIDI) for the melodic loops, keyed by sixteenth step. A minor: Am – F – C – G.
+const leadRiff = { 0: 76, 3: 81, 6: 79, 8: 77, 11: 81, 14: 84, 16: 76, 19: 79, 22: 76, 24: 74, 27: 79, 30: 83 };
+const bellRiff = { 0: 88, 4: 84, 8: 89, 12: 84, 16: 88, 20: 91, 24: 86, 28: 83 };
+const fluteLine = { 0: 72, 6: 76, 8: 72, 14: 69, 16: 67, 22: 72, 24: 71, 28: 74 };
+const steps16 = Array.from({ length: 32 }, (_, i) => i);
 const rhythms = {
-  pulse: [0, 8, 14, 16, 24, 30],
+  drums: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 11, 27],
   bass: [0, 3, 6, 8, 11, 14, 16, 19, 22, 24, 27, 30],
   pad: [0, 8, 16, 24],
-  marimba: [2, 4, 7, 10, 12, 15, 18, 20, 23, 26, 28, 31],
-  chimes: [0, 6, 11, 16, 22, 27],
-  pluck: [4, 12, 20, 28],
+  lead: Object.keys(leadRiff).map(Number),
+  arp: steps16,
+  keys: [2, 5, 10, 13, 18, 21, 26, 29],
+  guitar: [4, 12, 20, 28],
   shaker: [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31],
-  flute: [0, 8, 16, 24],
+  bells: Object.keys(bellRiff).map(Number),
+  choir: [0, 16],
+  claps: [8, 24, 30],
+  flute: Object.keys(fluteLine).map(Number),
+  pizz: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30],
   event: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30],
 };
-const melody = [3, 2, 1, 2, 3, 1, 2, 0, 3, 2, 1, 3];
 
-export const fixedVoices = ['pulse', 'bass', 'pad'];
-export const optionalVoices = ['marimba', 'chimes', 'pluck', 'shaker', 'flute'];
-export const voiceNames = {
-  pulse: 'תוף', bass: 'בס', pad: 'אקורדים', marimba: 'מרימבה', chimes: 'פעמונים',
-  pluck: 'גיטרה', shaker: 'שייקר', flute: 'חליל', event: 'אזעקה',
-};
+export const fixedVoices = ['drums', 'bass', 'pad'];
+// Ten loop types, in the order tracks are added; after ten they repeat shifted in pitch and time.
+export const optionalVoices = ['lead', 'arp', 'keys', 'shaker', 'bells', 'guitar', 'choir', 'claps', 'flute', 'pizz'];
 
 // From the sixth optional track on, voices repeat: each repeat ("variant") is shifted in time and pitch.
 const shiftOf = track => ((track.variant ?? 0) * 3) % steps;
@@ -262,21 +269,26 @@ export function createLooper(canvas, getTracks, onState = () => {}, onPulse = ()
   function sound(track, time, index, load) {
     const volume = track.level / 100;
     const chord = chordAt(index);
-    const pattern = rhythms[track.voice];
-    const position = Math.max(0, pattern.indexOf((index - shiftOf(track) + steps) % steps));
     const pitch = pitchOf(track);
     // Crowded mixes drift out of tune and out of time.
     const drift = () => (Math.random() - 0.5) * load * 70;
     const at = time + (load > 0.1 ? Math.random() * load * 0.02 : 0);
+    const step = (index - shiftOf(track) + steps) % steps;
     switch (track.voice) {
-      case 'pulse': {
-        const ghost = index % 8 !== 0;
-        tone(at, { frequency: 150, end: 42, peak: (ghost ? 0.22 : 0.75) * volume, length: 0.32, send: 0 });
-        noiseHit(at, { peak: 0.05 * volume, length: 0.03, filter: { type: 'highpass', frequency: 3000 }, send: 0 });
+      case 'drums': {
+        if (step % 16 === 0 || step === 6 || step === 22) {
+          tone(at, { frequency: 150, end: 42, peak: 0.8 * volume, length: 0.32, send: 0 });
+        }
+        if (step === 8 || step === 24) {
+          noiseHit(at, { peak: 0.32 * volume, length: 0.16, filter: { type: 'bandpass', frequency: 1800 }, q: 0.8, send: 0.2 });
+          tone(at, { type: 'triangle', frequency: 190, end: 150, peak: 0.25 * volume, length: 0.1, send: 0.1 });
+        }
+        if (step % 2 === 0) noiseHit(at, { peak: (step % 4 ? 0.06 : 0.09) * volume, length: 0.035, filter: { type: 'highpass', frequency: 7500 }, send: 0 });
+        if (step === 11 || step === 27) noiseHit(at, { peak: 0.08 * volume, length: 0.12, filter: { type: 'highpass', frequency: 6000 }, send: 0.1 });
         break;
       }
       case 'bass': {
-        const octave = index % 8 === 6 ? 2 : 1;
+        const octave = step % 8 === 6 ? 2 : 1;
         tone(at, { type: 'sawtooth', frequency: chord.root * octave, peak: 0.2 * volume, length: 0.22, filter: { type: 'lowpass', frequency: 600 + 500 * load }, q: 4, detune: drift(), send: 0.05 });
         tone(at, { type: 'sine', frequency: chord.root * octave / 2, peak: 0.18 * volume, length: 0.24, send: 0 });
         break;
@@ -286,37 +298,64 @@ export function createLooper(canvas, getTracks, onState = () => {}, onPulse = ()
           [-7, 7].forEach(cents => tone(at, { type: n ? 'sine' : 'triangle', frequency, detune: cents + drift(), peak: 0.035 * volume, length: beat * 8 + 0.35, attack: 0.18, send: 0.5 }));
         });
         break;
-      case 'marimba': {
-        const frequency = chord.tones[melody[position % melody.length]] * 2 * pitch;
-        tone(at, { frequency, peak: 0.2 * volume, length: 0.35, detune: drift(), send: 0.3 });
-        tone(at, { frequency: frequency * 4, peak: 0.04 * volume, length: 0.06, send: 0.1 });
+      case 'lead': { // synth lead riff
+        const frequency = midi(leadRiff[step] ?? 76) * pitch;
+        tone(at, { type: 'square', frequency, peak: 0.07 * volume, length: beat * 2.6, attack: 0.01, filter: { type: 'lowpass', frequency: 2600 }, q: 3, detune: drift(), send: 0.3 });
+        tone(at, { type: 'sawtooth', frequency, detune: 9 + drift(), peak: 0.035 * volume, length: beat * 2.4, filter: { type: 'lowpass', frequency: 2200 }, send: 0.3 });
         break;
       }
-      case 'chimes': {
-        const frequency = chord.tones[(position + 2) % 4] * 4 * pitch;
-        tone(at, { frequency, peak: 0.08 * volume, length: 1.4, detune: drift(), send: 0.6 });
-        tone(at, { frequency: frequency * 2.76, peak: 0.025 * volume, length: 0.7, send: 0.6 });
+      case 'arp': { // sixteenth-note arpeggio
+        const tones = [...chord.tones, chord.tones[1] * 2];
+        const frequency = tones[step % tones.length] * 2 * pitch;
+        tone(at, { type: 'sawtooth', frequency, peak: 0.05 * volume, length: beat * 0.9, filter: { type: 'lowpass', frequency: 3200 }, q: 6, detune: drift(), send: 0.25 });
         break;
       }
-      case 'pluck':
-        chord.tones.slice(0, 3).forEach((frequency, n) => tone(at + n * 0.012, {
-          type: 'sawtooth', frequency: frequency * 2 * pitch, detune: drift(), peak: 0.06 * volume, length: 0.18,
+      case 'keys': // electric-piano offbeat stabs
+        chord.tones.slice(0, 3).forEach(frequency => {
+          tone(at, { frequency: frequency * pitch, peak: 0.07 * volume, length: 0.45, detune: drift(), send: 0.3 });
+          tone(at, { frequency: frequency * 2 * pitch, peak: 0.015 * volume, length: 0.12, send: 0.1 });
+        });
+        break;
+      case 'guitar': // muted offbeat strum
+        chord.tones.slice(0, 3).forEach((frequency, n) => tone(at + n * 0.014, {
+          type: 'sawtooth', frequency: frequency * 2 * pitch, detune: drift(), peak: 0.06 * volume, length: 0.16,
           filter: { type: 'lowpass', frequency: 2400 }, q: 2, send: 0.25,
         }));
         break;
       case 'shaker': {
-        const accent = index % 4 === 3 ? 1 : 0.55;
+        const accent = step % 4 === 3 ? 1 : 0.55;
         noiseHit(at, { peak: 0.14 * volume * accent, length: 0.07, attack: 0.008, filter: { type: 'bandpass', frequency: 7000 * pitch }, q: 1.5, send: 0.1 });
         break;
       }
+      case 'bells': { // glockenspiel motif
+        const frequency = midi(bellRiff[step] ?? 88) * pitch;
+        tone(at, { frequency, peak: 0.07 * volume, length: 1.2, detune: drift(), send: 0.55 });
+        tone(at, { frequency: frequency * 2.76, peak: 0.02 * volume, length: 0.5, send: 0.5 });
+        break;
+      }
+      case 'choir': // "aah" vocal pad
+        chord.tones.slice(0, 3).forEach(frequency => [800, 1150].forEach(formant => tone(at, {
+          type: 'sawtooth', frequency: frequency * pitch, detune: drift(), peak: 0.03 * volume, length: beat * 15, attack: 0.35,
+          filter: { type: 'bandpass', frequency: formant }, q: 5, vibrato: 2.5, send: 0.6,
+        })));
+        break;
+      case 'claps':
+        [0, 0.012, 0.025].forEach(offset => noiseHit(at + offset, { peak: 0.13 * volume, length: 0.09, filter: { type: 'bandpass', frequency: 1400 * pitch }, q: 1.2, send: 0.3 }));
+        break;
       case 'flute': {
-        const frequency = chord.tones[position % 2 ? 2 : 1] * 2 * pitch;
-        tone(at, { type: 'triangle', frequency, peak: 0.07 * volume, length: beat * 7, attack: 0.09, vibrato: 4, detune: drift(), send: 0.45 });
+        const frequency = midi(fluteLine[step] ?? 72) * pitch;
+        tone(at, { type: 'triangle', frequency, peak: 0.08 * volume, length: beat * 5, attack: 0.08, vibrato: 4, detune: drift(), send: 0.45 });
         noiseHit(at, { peak: 0.012 * volume, length: 0.12, filter: { type: 'bandpass', frequency: frequency * 2 }, q: 3, send: 0.2 });
         break;
       }
+      case 'pizz': { // pizzicato strings, descending through the chord
+        const tones = [...chord.tones].reverse();
+        const frequency = tones[(step / 2) % tones.length] * pitch;
+        tone(at, { type: 'triangle', frequency, peak: 0.09 * volume, length: 0.22, filter: { type: 'lowpass', frequency: 1800 }, detune: drift(), send: 0.35 });
+        break;
+      }
       case 'event':
-        [1, 1.06].forEach(ratio => tone(at, { type: 'sawtooth', frequency: (index % 4 ? 466.16 : 554.37) * ratio, peak: 0.12 * volume, length: 0.12, filter: { type: 'lowpass', frequency: 3000 }, send: 0.05 }));
+        [1, 1.06].forEach(ratio => tone(at, { type: 'sawtooth', frequency: (step % 4 ? 466.16 : 554.37) * ratio, peak: 0.12 * volume, length: 0.12, filter: { type: 'lowpass', frequency: 3000 }, send: 0.05 }));
         break;
       default:
     }

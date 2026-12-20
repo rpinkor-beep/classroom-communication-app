@@ -111,14 +111,15 @@
   </div>
   <section class="result" id="result" hidden aria-label="הכרטיס האישי">
     <div class="personal-card" id="personal-card"></div>
+    <div class="controls save-row">
+      <button class="btn primary" type="button" id="save-card">💾 שמירת הכרטיס כתמונה</button>
+      <button class="btn" type="button" id="print-card">🖨 הדפסה / PDF</button>
+    </div>
+    <p class="count" id="save-status" role="status"></p>
     <div class="think">
       <h2>רגע לחשיבה</h2>
-      <p class="sub">שלוש שאלות קצרות להתבוננות אישית.</p>
-      <ol>
-        <li>איזו רצועה תופסת יותר מקום ממה שהייתי רוצה?</li>
-        <li>איזו רצועה הייתי רוצה לשמוע יותר?</li>
-        <li>מה משפיע על המנגינה שלי ולא היה בבנק הרצועות?</li>
-      </ol>
+      <p class="sub">שלוש שאלות לחשוב עליהן לקראת הדיון במליאה. אין צורך לכתוב, רק לחשוב.</p>
+      <ol id="questions"></ol>
     </div>
   </section>
   <details class="audiohelp">
