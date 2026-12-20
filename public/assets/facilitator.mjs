@@ -154,9 +154,57 @@ function personCard(person) {
   </article>`;
 }
 
-function renderPeople() {
-  byId('people').innerHTML = people.map(personCard).join('');
+let view = 'cards';
+
+function renderLoadSummary() {
+  const counts = { lo: 0, mid: 0, hi: 0, max: 0 };
+  people.forEach(person => { counts[loadLevel(loadOf(person.data.tracks.map(track => track.level)))] += 1; });
+  const labels = { lo: 'מאוזן', mid: 'מלא', hi: 'עמוס', max: 'אי אפשר לשמוע' };
+  byId('load-summary').innerHTML = Object.entries(counts)
+    .map(([level, count]) => `<span class="load ${level}">${labels[level]}: <b>${count}</b></span>`).join('');
 }
+
+// One row per track, one column per participant: everyone's mix at a glance.
+function renderTrackMap() {
+  const columns = people.map(person => ({ person, levels: new Map(playable(person).map(track => [track.id, track])) }));
+  const used = catalog.filter(track => columns.some(column => column.levels.has(track.id)));
+  const rows = used.map(track => ({ id: track.id, name: track.name, color: track.color }));
+  if (columns.some(column => [...column.levels.values()].some(track => track.custom))) rows.push({ id: '__custom', name: 'רצועות אישיות', color: customColors[0] });
+  const cell = (column, row) => {
+    let level = 0;
+    if (row.id === '__custom') level = Math.max(0, ...[...column.levels.values()].filter(track => track.custom).map(track => track.level));
+    else level = column.levels.get(row.id)?.level ?? null;
+    if (level === null) return '<td class="empty-cell"></td>';
+    return `<td title="${level}%"><span style="--track:${row.color};--a:${(0.15 + level / 115).toFixed(2)}">${level}</span></td>`;
+  };
+  byId('track-map').innerHTML = `<div class="table-wrap"><table class="map-table">
+    <thead><tr><th scope="col">רצועה</th>${columns.map(({ person }) => `<th scope="col" title="${isShown(person) ? safe(person.name) : `משתתפת ${person.number}`}">${isShown(person) ? safe(person.name.split(' ')[0]) : person.number}</th>`).join('')}<th scope="col">בחרו</th></tr></thead>
+    <tbody>${rows.map(row => {
+      const chosen = columns.filter(column => row.id === '__custom' ? [...column.levels.values()].some(track => track.custom) : column.levels.has(row.id)).length;
+      return `<tr><th scope="row"><span class="dot" style="--track:${row.color}"></span>${safe(row.name)}</th>${columns.map(column => cell(column, row)).join('')}<td class="map-count">${chosen}</td></tr>`;
+    }).join('')}
+    <tr class="map-load"><th scope="row">עומס</th>${columns.map(({ person }) => { const load = loadOf(person.data.tracks.map(track => track.level)); return `<td><span class="load ${loadLevel(load)}" title="${loadLabel(load)}"></span></td>`; }).join('')}<td></td></tr>
+    </tbody></table></div>`;
+}
+
+function renderPeople() {
+  renderLoadSummary();
+  byId('people').hidden = view !== 'cards';
+  byId('track-map').hidden = view !== 'map';
+  if (view === 'cards') byId('people').innerHTML = people.map(personCard).join('');
+  else renderTrackMap();
+}
+
+document.querySelector('.view-switch').addEventListener('click', event => {
+  const button = event.target.closest('[data-view]');
+  if (!button) return;
+  view = button.dataset.view;
+  document.querySelectorAll('.view-switch [data-view]').forEach(item => {
+    item.classList.toggle('on', item === button);
+    item.setAttribute('aria-pressed', String(item === button));
+  });
+  renderPeople();
+});
 
 function renderDetail() {
   const person = people.find(item => item.id === detailId);

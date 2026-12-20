@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b1026">
+  <meta name="theme-color" content="#f7f1e6">
   <meta name="robots" content="noindex">
   <title>לוח המנחה | הלופר שלי · מתי״א יבנה</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
@@ -87,9 +87,15 @@
       <section class="participants" aria-label="המנגינות של המשתתפות">
         <div class="section-head">
           <h2>המנגינה של כל אחת</h2>
+          <div class="view-switch" role="group" aria-label="תצוגה">
+            <button class="chipbtn on" type="button" data-view="cards" aria-pressed="true">כרטיסים</button>
+            <button class="chipbtn" type="button" data-view="map" aria-pressed="false">מפת רצועות</button>
+          </div>
           <p class="sub small">לחיצה על כרטיס פותחת את המנגינה המלאה. לחיצה על ״שם ומסגרת״ חושפת את שם המשתתפת ובית הספר שלה.</p>
         </div>
+        <div class="load-summary" id="load-summary"></div>
         <div class="people" id="people"></div>
+        <div class="track-map" id="track-map" hidden></div>
       </section>
     </div>
   </section>
