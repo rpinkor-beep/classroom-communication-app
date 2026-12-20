@@ -1,0 +1,14 @@
+{
+  "name": "classroom-communication-looper",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/database": "^2.0.4",
+    "drizzle-orm": "^1.0.0-beta.22"
+  },
+  "devDependencies": {
+    "@netlify/functions": "^7.0.0",
+    "drizzle-kit": "^1.0.0-beta.22"
+  }
+}

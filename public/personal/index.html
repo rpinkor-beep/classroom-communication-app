@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FBF8F3">
+  <meta name="description" content="הלופר האישי לרכזות כיתות תקשורת: הרצועות שלי, המהלך שאני מקדמת והצעדים לביצוע.">
+  <title>הלופר שלי | רכזות כיתות תקשורת</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600&family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/personal.mjs"></script>
+</head>
+<body>
+<main class="shell">
+  <div class="eyebrow"><span>מרכז פסג״ה רחובות · סדנת רכזות כיתות תקשורת</span><a href="/facilitator/">מרחב מנחה</a></div>
+  <header class="head">
+    <div>
+      <h1>הלופר שלי</h1>
+      <p>שלוש רצועות קבועות מתנגנות תמיד. את הרצועות הנלוות אני מגבירה או מנמיכה לפי המהלך שאני מקדמת.</p>
+    </div>
+    <div class="chips"><div class="chip">לופ <b id="loop-num">00</b></div><div class="chip" id="play-state">עצור</div></div>
+  </header>
+  <div id="audio-warning" class="note peach spaced" hidden>לא שומעת צליל? הגבירי את עוצמת הקול, בטלי את מצב השקט ונסי ללחוץ שוב על ״נגני״. אם פתחת את הלופר מתוך אפליקציה אחרת, עברי לדפדפן.</div>
+  <div class="who">
+    <input class="field" id="personal-name" aria-label="שם לכרטיס האישי בלבד" placeholder="שם" autocomplete="name">
+    <input class="field" id="personal-domain" aria-label="התחום שלי, לכרטיס האישי בלבד" placeholder="התחום שלי">
+  </div>
+  <nav class="stepbar" aria-label="שלבי הלופר" id="stepbar">
+    <button type="button" data-step="0" class="on" aria-current="step"><b>שלב 1</b><span>הרצועות שלי</span><i>הקשבה · זיהוי</i></button>
+    <button type="button" data-step="1"><b>שלב 2</b><span>המהלך</span><i>כיוון · חיבור · תזמון</i></button>
+    <button type="button" data-step="2"><b>שלב 3</b><span>קידום המהלך</span><i>צעדים אופרטיביים ושותפים לביצוע</i></button>
+  </nav>
+  <div class="work-grid">
+    <section class="card rack" aria-label="נגן הלופר">
+      <canvas id="ring" class="ring" width="330" height="330" role="img" aria-label="טבעות הלופר: כל טבעת מייצגת רצועה פעילה"></canvas>
+      <div class="controls">
+        <button class="btn primary" id="play" type="button">נגני</button>
+        <button class="btn" id="stop" type="button" disabled>עצרי</button>
+      </div>
+      <div class="note" id="ring-note">הרצועות הקבועות כבר בתמהיל. הוסיפי את הרצועות הנלוות שלך.</div>
+    </section>
+    <section aria-label="פעילות הלופר">
+      <div id="step-0">
+        <h2 class="section-title">מה מתנגן אצלי?</h2>
+        <p class="sub">שלוש הרצועות הראשונות הן <strong>הרצועות הקבועות</strong> — אי אפשר להסיר אותן, ואפשר להנמיך אותן עד 10%. מבנק הרצועות הנלוות בחרי <strong>עד חמש</strong>.</p>
+        <div class="label">הרצועות הנלוות — בנק הרצועות</div>
+        <div class="bank" id="bank"></div>
+        <div class="label">רצועה משלי</div>
+        <form class="addrow" id="custom-form">
+          <input class="field" id="custom-name" aria-label="שם לרצועה משלי" placeholder="רצועה משלי — מה שלא נמצא בבנק" maxlength="60" enterkeyhint="done">
+          <button class="btn primary" type="submit">הוסיפי</button>
+        </form>
+        <p class="count" id="track-count" aria-live="polite"></p>
+        <div class="track-list" id="baseline-tracks"></div>
+        <div class="note sage sync" id="sync-panel">
+          <strong>שיתוף אנונימי בשלב הראשון בלבד</strong>
+          <p>במעבר לשלב הבא נשלחות למנחה בחירות הרצועות והעוצמות בלבד. השם, התחום, שמות הרצועות האישיות והטקסט שתכתבי נשארים אצלך.</p>
+          <p id="sync-status" role="status"></p>
+          <button class="btn" id="retry-sync" type="button" hidden>נסי לשלוח שוב</button>
+          <button class="btn ghost" id="continue-local" type="button" hidden>המשיכי ללא שליחה</button>
+        </div>
+      </div>
+      <div id="step-1" hidden>
+        <h2 class="section-title">איזה מהלך אני מקדמת?</h2>
+        <p class="sub">כתבי מהלך שאת מקדמת וכווני אליו את המנגינה. <strong>אותן רצועות, בעוצמות אחרות.</strong> המנגינה מהשלב הראשון נשארת בסיס להשוואה.</p>
+        <form class="addrow" id="move-form">
+          <input class="field" id="move-name" aria-label="שם המהלך" placeholder="למשל: יצירת שגרת עבודה משותפת בין הצוותים" maxlength="80" enterkeyhint="done">
+          <button class="btn primary" type="submit">הוסיפי מהלך</button>
+        </form>
+        <div class="label">המנגינות שלי</div>
+        <div class="bank moves" id="moves"></div>
+        <div class="track-list" id="mix-tracks"></div>
+        <div class="stack">
+          <div class="note" id="mix-statement"></div>
+          <div><button class="btn alert" id="event" type="button">אירוע שלא היה בתוכנית</button></div>
+          <div id="comparison"></div>
+        </div>
+      </div>
+      <div id="step-2" hidden>
+        <h2 class="section-title">קידום המהלך</h2>
+        <label class="sub action-label" for="action-plan">צעדים אופרטיביים ושותפים לביצוע</label>
+        <textarea class="field action-plan" id="action-plan" rows="7" placeholder="מה הצעד הראשון? עם מי אקדם אותו?" maxlength="6000"></textarea>
+        <div class="controls align-start"><button class="btn primary" type="button" id="show-card">הכרטיס שלי</button></div>
+      </div>
+      <div class="nav">
+        <button class="btn ghost" id="back" type="button" disabled>→ חזרה</button>
+        <button class="btn primary" id="next" type="button">לשלב הבא ←</button>
+      </div>
+    </section>
+  </div>
+  <section class="result" id="result" hidden aria-label="הכרטיס האישי">
+    <div class="personal-card" id="personal-card"></div>
+    <div class="think">
+      <h2>רגע לחשיבה</h2>
+      <p class="sub">שלוש שאלות קצרות להתבוננות אישית.</p>
+      <ol>
+        <li>איזו רצועה תופסת יותר מקום מכפי שהייתי רוצה?</li>
+        <li>איזו רצועה הייתי רוצה לשמוע יותר?</li>
+        <li>מה משפיע על המנגינה שלי ולא היה בבנק הרצועות?</li>
+      </ol>
+    </div>
+  </section>
+  <details class="audiohelp">
+    <summary>הוראות שמע</summary>
+    <ul>
+      <li>באייפון, בדקי שמצב שקט כבוי ושעוצמת המדיה מספיקה.</li>
+      <li>אם נכנסת דרך WhatsApp או מייל, כדאי לפתוח את הלופר ישירות בדפדפן.</li>
+      <li>באוזניות או ברמקול חיצוני קל יותר לשמוע את רצועת הבס.</li>
+    </ul>
+  </details>
+  <p class="foot">מרכז פסג״ה רחובות</p>
+</main>
+</body>
+</html>

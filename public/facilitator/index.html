@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FBF8F3">
+  <meta name="robots" content="noindex">
+  <title>מרחב מנחה | הלופר שלי</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600&family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/facilitator.mjs"></script>
+</head>
+<body>
+<main class="shell facilitator">
+  <div class="eyebrow"><span>הלופר שלי · סדנת רכזות כיתות תקשורת</span><a href="/personal/">חזרה ללופר</a></div>
+  <header class="head">
+    <div><h1>מרחב מנחה</h1><p>תמונה קבוצתית של שלב 1 — מה מתנגן אצלי?</p></div>
+    <div class="chip">שלב ראשון בלבד</div>
+  </header>
+  <p class="note spaced" id="loading" role="status">בודק גישה למרחב המנחה…</p>
+  <section class="card gate" id="gate" hidden>
+    <h2>כניסה למרחב המנחה</h2>
+    <p class="sub">נתוני הסדנה מוצגים באופן מצטבר, בלי שמות או תשובות אישיות.</p>
+    <form id="login">
+      <label for="code">קוד מנחה</label>
+      <div class="addrow">
+        <input class="field" type="password" id="code" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required>
+        <button class="btn primary" type="submit">כניסה</button>
+      </div>
+      <p id="login-status" class="count" role="status"></p>
+    </form>
+  </section>
+  <section id="report" hidden>
+    <div class="card report-head">
+      <div><span class="chip live">השוואה אנונימית</span><h2>מה מתנגן בקבוצה?</h2><p id="report-status" role="status"></p></div>
+      <div class="total"><strong id="total">0</strong><span>תוצאות שהתקבלו</span></div>
+    </div>
+    <div class="report-controls">
+      <label for="sort">סידור לפי</label>
+      <select class="field" id="sort"><option value="selection">שיעור בחירה</option><option value="volume">עוצמה ממוצעת</option><option value="catalog">סדר הרצועות</option></select>
+      <button class="btn" id="refresh" type="button">רענון</button>
+      <button class="btn primary" id="present" type="button" aria-pressed="false">מצב הקרנה</button>
+      <button class="btn ghost" id="logout" type="button">יציאה</button>
+    </div>
+    <div class="card empty" id="empty" hidden><h2>עדיין לא התקבלו תוצאות</h2><p>כשהמשתתפות יסיימו את שלב ״מה מתנגן אצלי?״, הרצועות והעוצמות יופיעו כאן.</p></div>
+    <div class="card report-table" id="report-table" hidden>
+      <table>
+        <caption>שיעור הבחירה מחושב מכל התוצאות. עוצמה ממוצעת מחושבת רק לרצועות שנבחרו. רצועות אישיות מוצגות יחד, ללא שמותיהן.</caption>
+        <thead><tr><th scope="col">רצועה</th><th scope="col">שיעור בחירה</th><th scope="col">עוצמה ממוצעת</th></tr></thead>
+        <tbody id="report-rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>
