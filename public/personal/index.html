@@ -3,30 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#FBF8F3">
-  <meta name="description" content="הלופר האישי לרכזות כיתות תקשורת: הרצועות שלי, המהלך שאני מקדמת והצעדים לביצוע.">
-  <title>הלופר שלי | רכזות כיתות תקשורת</title>
+  <meta name="theme-color" content="#0b1026">
+  <meta name="description" content="הלופר שלי – סדנת רכזות כיתות תקשורת בבתי הספר, מתי״א יבנה.">
+  <title>הלופר שלי | מתי״א יבנה</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600&family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/app.css">
   <script type="module" src="/assets/personal.mjs"></script>
 </head>
 <body>
+<div class="intro" id="intro">
+  <form class="intro-card" id="intro-form" novalidate>
+    <div class="intro-rings" aria-hidden="true"><i></i><i></i><i></i><b>♪</b></div>
+    <p class="intro-org">מתי״א יבנה · סדנת רכזות כיתות תקשורת</p>
+    <h1>הלופר שלי</h1>
+    <p class="intro-lead">העבודה של רכזת היא מנגינה: כמה רצועות שמתנגנות יחד. בואי נשמע איך היא נשמעת אצלך.</p>
+    <label for="intro-name">שם</label>
+    <input class="field" id="intro-name" autocomplete="name" maxlength="60" required>
+    <label for="intro-school">בית ספר</label>
+    <input class="field" id="intro-school" maxlength="80" required>
+    <p class="intro-error" id="intro-error" role="alert"></p>
+    <button class="btn primary big" type="submit">כניסה ללופר ♪</button>
+    <p class="intro-privacy">השם ובית הספר מוצגים רק למנחה. בלוח ההקרנה המשותף השמות מוסתרים.</p>
+  </form>
+</div>
+
 <main class="shell">
-  <div class="eyebrow"><span>מרכז פסג״ה רחובות · סדנת רכזות כיתות תקשורת</span><a href="/facilitator/">מרחב מנחה</a></div>
+  <div class="eyebrow"><span>מתי״א יבנה · סדנת רכזות כיתות תקשורת</span><a href="/facilitator/">מרחב מנחה</a></div>
   <header class="head">
     <div>
       <h1>הלופר שלי</h1>
       <p>שלוש רצועות קבועות מתנגנות תמיד. את הרצועות הנלוות אני מגבירה או מנמיכה לפי המהלך שאני מקדמת.</p>
     </div>
-    <div class="chips"><div class="chip">לופ <b id="loop-num">00</b></div><div class="chip" id="play-state">עצור</div></div>
+    <div class="chips">
+      <div class="chip">לופ <b id="loop-num">00</b></div>
+      <div class="chip" id="play-state">עצור</div>
+      <div class="chip sync-chip" id="sync-chip" title="סנכרון עם לוח המנחה">לא מחובר</div>
+    </div>
   </header>
-  <div id="audio-warning" class="note peach spaced" hidden>לא שומעת צליל? הגבירי את עוצמת הקול, בטלי את מצב השקט ונסי ללחוץ שוב על ״נגני״. אם פתחת את הלופר מתוך אפליקציה אחרת, עברי לדפדפן.</div>
-  <div class="who">
-    <input class="field" id="personal-name" aria-label="שם לכרטיס האישי בלבד" placeholder="שם" autocomplete="name">
-    <input class="field" id="personal-domain" aria-label="התחום שלי, לכרטיס האישי בלבד" placeholder="התחום שלי">
+  <div id="audio-warning" class="note peach spaced" hidden>לא שומעת צליל? הגבירי את עוצמת הקול, בטלי את מצב השקט ולחצי שוב על ״נגני״. אם פתחת את הלופר מתוך WhatsApp, פתחי אותו בדפדפן.</div>
+  <div class="who-line">
+    <span>👤 <b id="who-name"></b></span>
+    <span>🏫 <b id="who-school"></b></span>
+    <button class="linkbtn" type="button" id="edit-who">עריכה</button>
   </div>
   <nav class="stepbar" aria-label="שלבי הלופר" id="stepbar">
     <button type="button" data-step="0" class="on" aria-current="step"><b>שלב 1</b><span>הרצועות שלי</span><i>הקשבה · זיהוי</i></button>
@@ -36,38 +57,32 @@
   <div class="work-grid">
     <section class="card rack" aria-label="נגן הלופר">
       <canvas id="ring" class="ring" width="330" height="330" role="img" aria-label="טבעות הלופר: כל טבעת מייצגת רצועה פעילה"></canvas>
+      <div class="meter" id="meter"><span class="meter-label">מד עומס</span><span class="meter-bar"><i id="meter-fill"></i></span><b id="meter-text">מאוזן</b></div>
       <div class="controls">
-        <button class="btn primary" id="play" type="button">נגני</button>
-        <button class="btn" id="stop" type="button" disabled>עצרי</button>
+        <button class="btn primary big" id="play" type="button">▶ נגני</button>
+        <button class="btn" id="stop" type="button" disabled>■ עצרי</button>
       </div>
-      <div class="note" id="ring-note">הרצועות הקבועות כבר בתמהיל. הוסיפי את הרצועות הנלוות שלך.</div>
+      <div class="note" id="ring-note">הרצועות הקבועות כבר בתמהיל. כל רצועה שתוסיפי מצטרפת למנגינה עם צליל משלה.</div>
     </section>
     <section aria-label="פעילות הלופר">
       <div id="step-0">
         <h2 class="section-title">מה מתנגן אצלי?</h2>
-        <p class="sub">שלוש הרצועות הראשונות הן <strong>הרצועות הקבועות</strong> — אי אפשר להסיר אותן, ואפשר להנמיך אותן עד 10%. מבנק הרצועות הנלוות בחרי <strong>עד חמש</strong>.</p>
-        <div class="label">הרצועות הנלוות — בנק הרצועות</div>
+        <p class="sub">שלוש הרצועות הראשונות הן <strong>הרצועות הקבועות</strong>. אי אפשר להסיר אותן, ואפשר להנמיך אותן עד 10%. מבנק הרצועות הנלוות בחרי <strong>עד חמש</strong>. כל רצועה מוסיפה כלי נגינה אחר, וכשהכול חזק מדי המנגינה נהיית עמוסה.</p>
+        <div class="label">הרצועות הנלוות · בנק הרצועות</div>
         <div class="bank" id="bank"></div>
         <div class="label">רצועה משלי</div>
         <form class="addrow" id="custom-form">
-          <input class="field" id="custom-name" aria-label="שם לרצועה משלי" placeholder="רצועה משלי — מה שלא נמצא בבנק" maxlength="60" enterkeyhint="done">
+          <input class="field" id="custom-name" aria-label="שם לרצועה משלי" placeholder="מה שלא נמצא בבנק" maxlength="60" enterkeyhint="done">
           <button class="btn primary" type="submit">הוסיפי</button>
         </form>
         <p class="count" id="track-count" aria-live="polite"></p>
         <div class="track-list" id="baseline-tracks"></div>
-        <div class="note sage sync" id="sync-panel">
-          <strong>שיתוף אנונימי בשלב הראשון בלבד</strong>
-          <p>במעבר לשלב הבא נשלחות למנחה בחירות הרצועות והעוצמות בלבד. השם, התחום, שמות הרצועות האישיות והטקסט שתכתבי נשארים אצלך.</p>
-          <p id="sync-status" role="status"></p>
-          <button class="btn" id="retry-sync" type="button" hidden>נסי לשלוח שוב</button>
-          <button class="btn ghost" id="continue-local" type="button" hidden>המשיכי ללא שליחה</button>
-        </div>
       </div>
       <div id="step-1" hidden>
         <h2 class="section-title">איזה מהלך אני מקדמת?</h2>
         <p class="sub">כתבי מהלך שאת מקדמת וכווני אליו את המנגינה. <strong>אותן רצועות, בעוצמות אחרות.</strong> המנגינה מהשלב הראשון נשארת בסיס להשוואה.</p>
         <form class="addrow" id="move-form">
-          <input class="field" id="move-name" aria-label="שם המהלך" placeholder="למשל: יצירת שגרת עבודה משותפת בין הצוותים" maxlength="80" enterkeyhint="done">
+          <input class="field" id="move-name" aria-label="שם המהלך" placeholder="למשל: שגרת עבודה משותפת בין הצוותים" maxlength="80" enterkeyhint="done">
           <button class="btn primary" type="submit">הוסיפי מהלך</button>
         </form>
         <div class="label">המנגינות שלי</div>
@@ -75,15 +90,18 @@
         <div class="track-list" id="mix-tracks"></div>
         <div class="stack">
           <div class="note" id="mix-statement"></div>
-          <div><button class="btn alert" id="event" type="button">אירוע שלא היה בתוכנית</button></div>
+          <div><button class="btn alert" id="event" type="button">⚡ אירוע שלא היה בתוכנית</button></div>
           <div id="comparison"></div>
         </div>
       </div>
       <div id="step-2" hidden>
         <h2 class="section-title">קידום המהלך</h2>
-        <label class="sub action-label" for="action-plan">צעדים אופרטיביים ושותפים לביצוע</label>
-        <textarea class="field action-plan" id="action-plan" rows="7" placeholder="מה הצעד הראשון? עם מי אקדם אותו?" maxlength="6000"></textarea>
-        <div class="controls align-start"><button class="btn primary" type="button" id="show-card">הכרטיס שלי</button></div>
+        <p class="sub" id="steps-intro">מה הצעדים? כתבי את הצעדים האופרטיביים לקידום המהלך, ולצד כל צעד את השותפים לביצוע.</p>
+        <ol class="steps" id="steps"></ol>
+        <div class="controls align-start">
+          <button class="btn" type="button" id="add-step">＋ צעד נוסף</button>
+          <button class="btn primary" type="button" id="show-card">הכרטיס שלי</button>
+        </div>
       </div>
       <div class="nav">
         <button class="btn ghost" id="back" type="button" disabled>→ חזרה</button>
@@ -97,7 +115,7 @@
       <h2>רגע לחשיבה</h2>
       <p class="sub">שלוש שאלות קצרות להתבוננות אישית.</p>
       <ol>
-        <li>איזו רצועה תופסת יותר מקום מכפי שהייתי רוצה?</li>
+        <li>איזו רצועה תופסת יותר מקום ממה שהייתי רוצה?</li>
         <li>איזו רצועה הייתי רוצה לשמוע יותר?</li>
         <li>מה משפיע על המנגינה שלי ולא היה בבנק הרצועות?</li>
       </ol>
@@ -108,10 +126,10 @@
     <ul>
       <li>באייפון, בדקי שמצב שקט כבוי ושעוצמת המדיה מספיקה.</li>
       <li>אם נכנסת דרך WhatsApp או מייל, כדאי לפתוח את הלופר ישירות בדפדפן.</li>
-      <li>באוזניות או ברמקול חיצוני קל יותר לשמוע את רצועת הבס.</li>
+      <li>באוזניות או ברמקול חיצוני קל יותר לשמוע את הבס.</li>
     </ul>
   </details>
-  <p class="foot">מרכז פסג״ה רחובות</p>
+  <p class="foot">בהשראת סדנה של מרכז פסג״ה רחובות</p>
 </main>
 </body>
 </html>

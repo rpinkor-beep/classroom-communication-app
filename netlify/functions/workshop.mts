@@ -1,18 +1,21 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Config, Context } from '@netlify/functions';
-import { and, eq, gt, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
 import { db } from '../../db/index.js';
-import { facilitatorSessions, loginLimits, submissions } from '../../db/schema.js';
-import { maxOptional, tracks as catalog } from '../../public/assets/catalog.mjs';
+import {
+  facilitatorSessions, loginLimits, participants,
+  type ParticipantData, type ParticipantMove, type ParticipantStep, type ParticipantTrack,
+} from '../../db/schema.js';
+import { maxMoves, maxOptional, maxSteps, tracks as catalog } from '../../public/assets/catalog.mjs';
 
 const facilitatorCookie = '__Host-looper-facilitator';
-const submissionCookie = '__Host-looper-participant';
-const sessionSeconds = 8 * 60 * 60;
+const sessionSeconds = 10 * 60 * 60;
 const attemptWindow = 10 * 60;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const customId = /^custom-\d{1,3}$/;
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
-const allowedTracks = new Map(catalog.map(track => [track.id, track]));
-const requiredTracks = catalog.filter(track => track.initial !== undefined);
+const allowedTracks = new Set(catalog.map(track => track.id));
+const requiredTracks = catalog.filter(track => track.initial !== undefined).map(track => track.id);
 
 function digest(value: string) {
   return createHash('sha256').update(value).digest('hex');
@@ -34,20 +37,27 @@ function setCookie(name: string, value: string, age: number) {
   return `${name}=${value}; Path=/; Max-Age=${age}; Secure; HttpOnly; SameSite=Strict`;
 }
 
+// The facilitator page sends the token as a Bearer header (works in in-app browsers that drop cookies);
+// the HttpOnly cookie stays as a fallback.
+function facilitatorToken(request: Request) {
+  const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1] ?? '';
+  return tokenFormat.test(bearer) ? bearer : getCookie(request, facilitatorCookie);
+}
+
 async function verifiedSession(request: Request) {
-  const token = getCookie(request, facilitatorCookie);
+  const token = facilitatorToken(request);
   if (!tokenFormat.test(token)) return false;
   const [session] = await db.select({ digest: facilitatorSessions.digest }).from(facilitatorSessions)
     .where(and(eq(facilitatorSessions.digest, digest(token)), gt(facilitatorSessions.expiresAt, new Date()))).limit(1);
   return Boolean(session);
 }
 
-async function readObject(request: Request): Promise<Record<string, unknown> | null> {
+async function readObject(request: Request, limit = 4096): Promise<Record<string, unknown> | null> {
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) return null;
-  if (Number(request.headers.get('content-length')) > 4096) return null;
+  if (Number(request.headers.get('content-length')) > limit) return null;
   try {
     const raw = await request.text();
-    if (raw.length > 4096) return null;
+    if (raw.length > limit) return null;
     const parsed: unknown = JSON.parse(raw);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
   } catch {
@@ -55,35 +65,92 @@ async function readObject(request: Request): Promise<Record<string, unknown> | n
   }
 }
 
-function isLevel(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100 && value % 5 === 0;
+const isLevel = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100 && value % 5 === 0;
+
+function text(value: unknown, max: number) {
+  if (typeof value !== 'string') return null;
+  const clean = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
+  return clean.length <= max ? clean : null;
+}
+
+function parseTracks(value: unknown): ParticipantTrack[] | null {
+  if (!Array.isArray(value) || value.length > requiredTracks.length + maxOptional) return null;
+  const seen = new Set<string>();
+  const result: ParticipantTrack[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') return null;
+    const { id, level, name } = entry as Record<string, unknown>;
+    if (typeof id !== 'string' || seen.has(id) || !isLevel(level)) return null;
+    if (allowedTracks.has(id)) {
+      result.push({ id, level });
+    } else if (customId.test(id)) {
+      const label = text(name, 60);
+      if (!label) return null;
+      result.push({ id, name: label, level });
+    } else {
+      return null;
+    }
+    seen.add(id);
+  }
+  for (const id of requiredTracks) {
+    const track = result.find(item => item.id === id);
+    if (!track || track.level < 10) return null;
+  }
+  return result;
+}
+
+function parseMoves(value: unknown, trackIds: Set<string>): ParticipantMove[] | null {
+  if (!Array.isArray(value) || value.length > maxMoves) return null;
+  const result: ParticipantMove[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') return null;
+    const { name, levels, event } = entry as Record<string, unknown>;
+    const label = text(name, 80);
+    if (!label || !levels || typeof levels !== 'object' || Array.isArray(levels)) return null;
+    const clean: Record<string, number> = {};
+    for (const [id, level] of Object.entries(levels)) {
+      if (!isLevel(level)) return null;
+      if (trackIds.has(id) || id === 'surprise') clean[id] = level;
+    }
+    result.push({ name: label, levels: clean, event: event === true });
+  }
+  return result;
+}
+
+function parseSteps(value: unknown): ParticipantStep[] | null {
+  if (!Array.isArray(value) || value.length > maxSteps) return null;
+  const result: ParticipantStep[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') return null;
+    const what = text((entry as Record<string, unknown>).what, 300);
+    const who = text((entry as Record<string, unknown>).who, 120);
+    if (what === null || who === null) return null;
+    if (what || who) result.push({ what, who });
+  }
+  return result;
 }
 
 async function submit(request: Request) {
-  const body = await readObject(request);
-  const receivedLevels = body?.levels;
-  const custom = body?.customLevels;
-  if (!body || typeof body.id !== 'string' || !uuid.test(body.id) || !receivedLevels ||
-      typeof receivedLevels !== 'object' || Array.isArray(receivedLevels) || !Array.isArray(custom) || !custom.every(isLevel)) {
-    return reply({ error: 'invalid_submission' }, 400);
+  const body = await readObject(request, 16384);
+  if (!body || typeof body.id !== 'string' || !uuid.test(body.id)) return reply({ error: 'invalid_submission' }, 400);
+  const name = text(body.name, 60);
+  const school = text(body.school, 80);
+  const stage = body.stage;
+  if (!name || school === null || typeof stage !== 'number' || ![0, 1, 2].includes(stage)) {
+    return reply({ error: 'invalid_participant' }, 400);
   }
-  const levels: Record<string, number> = {};
-  for (const [trackId, value] of Object.entries(receivedLevels)) {
-    if (!allowedTracks.has(trackId) || !isLevel(value)) return reply({ error: 'invalid_track' }, 400);
-    levels[trackId] = value;
-  }
-  if (requiredTracks.some(track => levels[track.id] === undefined || levels[track.id] < 10)) {
-    return reply({ error: 'invalid_fixed_tracks' }, 400);
-  }
-  const optional = Object.keys(levels).length - requiredTracks.length + custom.length;
-  if (optional < 1 || optional > maxOptional) return reply({ error: 'invalid_track_count' }, 400);
+  const tracks = parseTracks(body.tracks);
+  if (!tracks) return reply({ error: 'invalid_tracks' }, 400);
+  const moves = parseMoves(body.moves, new Set(tracks.map(track => track.id)));
+  const steps = parseSteps(body.steps);
+  if (!moves || !steps) return reply({ error: 'invalid_progress' }, 400);
 
-  const previousId = getCookie(request, submissionCookie);
-  const id = uuid.test(previousId) ? previousId : body.id;
-  const customLevels = custom as number[];
-  await db.insert(submissions).values({ id, levels, customLevels })
-    .onConflictDoUpdate({ target: submissions.id, set: { levels, customLevels } });
-  return reply({ saved: true }, 200, { 'Set-Cookie': setCookie(submissionCookie, id, 24 * 60 * 60) });
+  const data: ParticipantData = { tracks, moves, steps };
+  const now = new Date();
+  await db.insert(participants).values({ id: body.id, name, school, stage, data, updatedAt: now })
+    .onConflictDoUpdate({ target: participants.id, set: { name, school, stage, data, updatedAt: now } });
+  return reply({ saved: true });
 }
 
 async function countAttempt(bucket: string, now: Date) {
@@ -108,7 +175,7 @@ async function login(request: Request, context: Context) {
   const [globalAttempts, ipAttempts] = await Promise.all([
     countAttempt(`window:${window}`, now), countAttempt(addressBucket, now),
   ]);
-  if (ipAttempts > 5 || globalAttempts > 18) return reply({ error: 'too_many_attempts' }, 429, { 'Retry-After': String(attemptWindow) });
+  if (ipAttempts > 8 || globalAttempts > 30) return reply({ error: 'too_many_attempts' }, 429, { 'Retry-After': String(attemptWindow) });
   if (!timingSafeEqual(Buffer.from(passcode), Buffer.from(body.code))) return reply({ error: 'invalid_code' }, 401);
 
   const token = randomBytes(32).toString('base64url');
@@ -117,30 +184,31 @@ async function login(request: Request, context: Context) {
     db.delete(loginLimits).where(lte(loginLimits.expiresAt, now)),
   ]);
   await db.insert(facilitatorSessions).values({ digest: digest(token), expiresAt: new Date(now.getTime() + sessionSeconds * 1000) });
-  return reply({ authenticated: true }, 200, { 'Set-Cookie': setCookie(facilitatorCookie, token, sessionSeconds) });
+  return reply({ authenticated: true, token }, 200, { 'Set-Cookie': setCookie(facilitatorCookie, token, sessionSeconds) });
 }
 
-async function summary(request: Request) {
+async function board(request: Request) {
   if (!await verifiedSession(request)) return reply({ error: 'login_required' }, 401);
-  const results = await db.select({ levels: submissions.levels, customLevels: submissions.customLevels }).from(submissions);
-  const byTrack = new Map(catalog.map(track => [track.id, { selected: 0, totalLevel: 0 }]));
-  let customSelected = 0;
-  let customCount = 0;
-  let customVolume = 0;
-  for (const result of results) {
-    for (const [trackId, level] of Object.entries(result.levels)) {
-      const stats = byTrack.get(trackId);
-      if (stats) { stats.selected += 1; stats.totalLevel += level; }
-    }
-    if (result.customLevels.length) customSelected += 1;
-    customCount += result.customLevels.length;
-    customVolume += result.customLevels.reduce((sum, level) => sum + level, 0);
+  const rows = await db.select({
+    id: participants.id, name: participants.name, school: participants.school, stage: participants.stage,
+    data: participants.data, updatedAt: participants.updatedAt,
+  }).from(participants).orderBy(asc(participants.createdAt), asc(participants.id));
+  return reply({
+    serverTime: new Date().toISOString(),
+    participants: rows.map((row, index) => ({ ...row, number: index + 1, updatedAt: row.updatedAt.toISOString() })),
+  });
+}
+
+async function remove(request: Request) {
+  const scope = new URL(request.url).searchParams.get('scope');
+  const token = facilitatorToken(request);
+  if (scope === 'workshop') {
+    if (!await verifiedSession(request)) return reply({ error: 'login_required' }, 401);
+    await db.delete(participants);
+    return reply({ cleared: true });
   }
-  const tracks = Array.from(byTrack, ([id, stats]) => ({
-    id, selected: stats.selected, average: stats.selected ? Math.round(stats.totalLevel / stats.selected) : null,
-  }));
-  tracks.push({ id: 'custom', selected: customSelected, average: customCount ? Math.round(customVolume / customCount) : null });
-  return reply({ total: results.length, tracks });
+  if (tokenFormat.test(token)) await db.delete(facilitatorSessions).where(eq(facilitatorSessions.digest, digest(token)));
+  return reply({ authenticated: false }, 200, { 'Set-Cookie': setCookie(facilitatorCookie, '', 0) });
 }
 
 export default async function handler(request: Request, context: Context) {
@@ -151,12 +219,8 @@ export default async function handler(request: Request, context: Context) {
   try {
     if (request.method === 'PUT') return await submit(request);
     if (request.method === 'POST') return await login(request, context);
-    if (request.method === 'GET') return await summary(request);
-    if (request.method === 'DELETE') {
-      const token = getCookie(request, facilitatorCookie);
-      if (tokenFormat.test(token)) await db.delete(facilitatorSessions).where(eq(facilitatorSessions.digest, digest(token)));
-      return reply({ authenticated: false }, 200, { 'Set-Cookie': setCookie(facilitatorCookie, '', 0) });
-    }
+    if (request.method === 'GET') return await board(request);
+    if (request.method === 'DELETE') return await remove(request);
     return reply({ error: 'method_not_allowed' }, 405, { Allow: 'GET, POST, PUT, DELETE' });
   } catch {
     return reply({ error: 'temporarily_unavailable' }, 503);

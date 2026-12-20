@@ -3,57 +3,103 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#FBF8F3">
+  <meta name="theme-color" content="#0b1026">
   <meta name="robots" content="noindex">
-  <title>מרחב מנחה | הלופר שלי</title>
+  <title>לוח המנחה | הלופר שלי · מתי״א יבנה</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600&family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/app.css">
   <script type="module" src="/assets/facilitator.mjs"></script>
 </head>
-<body>
-<main class="shell facilitator">
-  <div class="eyebrow"><span>הלופר שלי · סדנת רכזות כיתות תקשורת</span><a href="/personal/">חזרה ללופר</a></div>
-  <header class="head">
-    <div><h1>מרחב מנחה</h1><p>תמונה קבוצתית של שלב 1 — מה מתנגן אצלי?</p></div>
-    <div class="chip">שלב ראשון בלבד</div>
-  </header>
-  <p class="note spaced" id="loading" role="status">בודק גישה למרחב המנחה…</p>
+<body class="facilitator-page">
+<main class="shell wide">
+  <div class="eyebrow"><span>מתי״א יבנה · הלופר שלי · סדנת רכזות כיתות תקשורת</span><a href="/">חזרה ללופר</a></div>
+
   <section class="card gate" id="gate" hidden>
-    <h2>כניסה למרחב המנחה</h2>
-    <p class="sub">נתוני הסדנה מוצגים באופן מצטבר, בלי שמות או תשובות אישיות.</p>
+    <div class="intro-rings small" aria-hidden="true"><i></i><i></i><i></i><b>♪</b></div>
+    <h1>לוח המנחה</h1>
+    <p class="sub">כאן רואים בזמן אמת את המנגינות של כל המשתתפות.</p>
     <form id="login">
       <label for="code">קוד מנחה</label>
       <div class="addrow">
-        <input class="field" type="password" id="code" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required>
+        <input class="field code-field" type="password" id="code" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required>
         <button class="btn primary" type="submit">כניסה</button>
       </div>
       <p id="login-status" class="count" role="status"></p>
     </form>
   </section>
-  <section id="report" hidden>
-    <div class="card report-head">
-      <div><span class="chip live">השוואה אנונימית</span><h2>מה מתנגן בקבוצה?</h2><p id="report-status" role="status"></p></div>
-      <div class="total"><strong id="total">0</strong><span>תוצאות שהתקבלו</span></div>
-    </div>
-    <div class="report-controls">
-      <label for="sort">סידור לפי</label>
-      <select class="field" id="sort"><option value="selection">שיעור בחירה</option><option value="volume">עוצמה ממוצעת</option><option value="catalog">סדר הרצועות</option></select>
-      <button class="btn" id="refresh" type="button">רענון</button>
+  <p class="note spaced" id="loading" role="status" hidden>מתחבר ללוח…</p>
+
+  <section id="board" hidden>
+    <header class="board-head">
+      <div>
+        <h1>מה מתנגן בקבוצה?</h1>
+        <p class="live-line"><span class="live-dot" id="live-dot"></span><span id="board-status">מתעדכן בזמן אמת</span></p>
+      </div>
+      <div class="board-stats">
+        <div class="stat"><strong id="total">0</strong><span>משתתפות</span></div>
+        <div class="stat"><strong id="stage-0">0</strong><span>בשלב 1</span></div>
+        <div class="stat"><strong id="stage-1">0</strong><span>בשלב 2</span></div>
+        <div class="stat"><strong id="stage-2">0</strong><span>בשלב 3</span></div>
+      </div>
+    </header>
+    <div class="board-controls">
+      <button class="btn" id="names" type="button" aria-pressed="false">👁 שמות</button>
       <button class="btn primary" id="present" type="button" aria-pressed="false">מצב הקרנה</button>
       <button class="btn ghost" id="logout" type="button">יציאה</button>
+      <button class="btn ghost danger" id="reset" type="button">ניקוי נתוני הסדנה</button>
     </div>
-    <div class="card empty" id="empty" hidden><h2>עדיין לא התקבלו תוצאות</h2><p>כשהמשתתפות יסיימו את שלב ״מה מתנגן אצלי?״, הרצועות והעוצמות יופיעו כאן.</p></div>
-    <div class="card report-table" id="report-table" hidden>
-      <table>
-        <caption>שיעור הבחירה מחושב מכל התוצאות. עוצמה ממוצעת מחושבת רק לרצועות שנבחרו. רצועות אישיות מוצגות יחד, ללא שמותיהן.</caption>
-        <thead><tr><th scope="col">רצועה</th><th scope="col">שיעור בחירה</th><th scope="col">עוצמה ממוצעת</th></tr></thead>
-        <tbody id="report-rows"></tbody>
-      </table>
+
+    <div class="card empty" id="empty" hidden>
+      <h2>עדיין אין משתתפות</h2>
+      <p>כשהמשתתפות ייכנסו ללופר ויבחרו רצועות, המנגינות שלהן יופיעו כאן מיד.</p>
+    </div>
+
+    <div id="content">
+      <div class="board-grid">
+        <section class="card group-player" aria-label="המנגינה הקבוצתית">
+          <h2>המנגינה של כולן יחד</h2>
+          <p class="sub small">הממוצע של כל הרצועות של כל המשתתפות, כמנגינה אחת.</p>
+          <canvas id="group-ring" class="ring big" width="380" height="380" role="img" aria-label="המנגינה הקבוצתית"></canvas>
+          <div class="meter"><span class="meter-label">מד עומס קבוצתי</span><span class="meter-bar"><i id="group-meter"></i></span><b id="group-meter-text">מאוזן</b></div>
+          <div class="controls">
+            <button class="btn primary big" id="group-play" type="button">▶ השמעה</button>
+            <button class="btn" id="group-stop" type="button" disabled>■ עצירה</button>
+          </div>
+        </section>
+        <section class="card" aria-label="הרצועות שנבחרו">
+          <div class="section-head">
+            <h2>אילו רצועות נבחרו?</h2>
+            <select class="field compact" id="sort" aria-label="סידור הרצועות">
+              <option value="selection">לפי כמה בחרו</option>
+              <option value="volume">לפי עוצמה ממוצעת</option>
+              <option value="catalog">לפי סדר הבנק</option>
+            </select>
+          </div>
+          <div class="legend"><span><i class="lg-sel"></i>כמה בחרו</span><span><i class="lg-vol"></i>עוצמה ממוצעת אצל מי שבחרה</span></div>
+          <div id="track-bars" class="track-bars"></div>
+        </section>
+      </div>
+
+      <section class="participants" aria-label="המנגינות של המשתתפות">
+        <div class="section-head">
+          <h2>המנגינה של כל אחת</h2>
+          <p class="sub small">לחיצה על כרטיס פותחת את המנגינה המלאה. לחיצה על ״שם״ חושפת את שם המשתתפת.</p>
+        </div>
+        <div class="people" id="people"></div>
+      </section>
     </div>
   </section>
+
+  <dialog class="detail" id="detail">
+    <div class="detail-inner">
+      <button class="iconbtn close" type="button" id="detail-close" aria-label="סגירה">✕</button>
+      <div id="detail-body"></div>
+    </div>
+  </dialog>
+  <p class="foot">בהשראת סדנה של מרכז פסג״ה רחובות</p>
 </main>
 </body>
 </html>

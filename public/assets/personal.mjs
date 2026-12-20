@@ -1,41 +1,133 @@
-import { tracks as catalog, maxOptional, endpoint } from './catalog.mjs';
-import { createLooper, optionalVoices } from './audio.mjs';
+import { tracks as catalog, maxOptional, maxMoves, maxSteps, endpoint, loadOf, loadLabel } from './catalog.mjs';
+import { createLooper, fixedVoices, optionalVoices, voiceNames } from './audio.mjs';
 
 const byId = id => document.getElementById(id);
 const safe = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-const fixedColors = ['#4f8066', '#3e9a93', '#6e8fc9'];
-const optionalColors = ['#d9895b', '#c77d9a', '#b8923f', '#8c7bc0', '#4f86a8'];
-const fixedVoices = ['pulse', 'bass', 'pad'];
+const customColors = ['#e8e1ff', '#b9f3ff', '#ffe1b9', '#d6ffb9', '#ffc9e0'];
+const storageKey = 'looper-schools-v1';
+
 const baseline = catalog.filter(track => track.initial !== undefined).map((track, index) => ({
-  ...track, fixed: true, level: track.initial, voice: fixedVoices[index], color: fixedColors[index],
+  id: track.id, name: track.name, fixed: true, level: track.initial, voice: fixedVoices[index], color: track.color,
 }));
 const choices = catalog.filter(track => track.initial === undefined);
 const referenceMix = { name: 'המנגינה כרגע' };
 const draftMix = { name: 'כיוונון ראשוני', levels: new Map(), seasonal: new Set() };
 const moves = [referenceMix];
-const surprise = { id: 'surprise', name: 'אירוע שלא היה בתוכנית', color: '#c2483e', voice: 'event' };
+const surprise = { id: 'surprise', name: 'אירוע שלא היה בתוכנית', color: '#ff3b3b', voice: 'event' };
+let steps = [{ what: '', who: '' }, { what: '', who: '' }, { what: '', who: '' }];
 let activeMove = draftMix;
 let step = 0;
 let customIndex = 0;
-let localId;
-let pendingStep = 1;
-let submitting = false;
-let sentSnapshot = '';
+let participant = { id: '', name: '', school: '' };
 let visibleLeds = [];
 let manuallyStopped = false;
 
 const ringNotes = [
-  'הרצועות הקבועות כבר בתמהיל. כל רצועה שתוסיפי מצטרפת למנגינה מיד.',
-  'עוצמה נמוכה משאירה את הרצועה ברקע; ב־0 הרצועה כבויה.',
-  'המנגינה מכוונת. עכשיו בחרי את הצעדים והשותפים שיעזרו לך לקדם את המהלך.',
+  'הרצועות הקבועות כבר בתמהיל. כל רצועה שתוסיפי מצטרפת למנגינה עם צליל משלה.',
+  'עוצמה נמוכה משאירה את הרצועה ברקע; ב־0 הרצועה כבויה. הקשיבי מתי המנגינה מאוזנת ומתי עמוסה.',
+  'המנגינה מכוונת. עכשיו כתבי את הצעדים ואת השותפים שיעזרו לך לקדם את המהלך.',
 ];
 
+// ---------- persistence ----------
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({
+      participant, step, customIndex,
+      tracks: baseline.map(({ id, name, level, custom, voice, color }) => ({ id, name, level, custom, voice, color })),
+      moves: moves.slice(1).map(move => ({ name: move.name, levels: [...move.levels], seasonal: [...move.seasonal] })),
+      activeMove: moves.indexOf(activeMove),
+      steps,
+    }));
+  } catch { /* private mode: the page still works without saving */ }
+}
+
+function restore() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch { saved = null; }
+  if (!saved || typeof saved !== 'object') return;
+  if (saved.participant?.id) participant = { id: String(saved.participant.id), name: String(saved.participant.name || ''), school: String(saved.participant.school || '') };
+  customIndex = Number(saved.customIndex) || 0;
+  if (Array.isArray(saved.tracks)) {
+    saved.tracks.forEach(track => {
+      const fixed = baseline.find(item => item.fixed && item.id === track.id);
+      if (fixed) { fixed.level = Math.max(10, Number(track.level) || fixed.level); return; }
+      const fromBank = choices.find(item => item.id === track.id);
+      if ((fromBank || track.custom) && baseline.filter(item => !item.fixed).length < maxOptional) {
+        baseline.push({
+          id: track.id, name: fromBank ? fromBank.name : String(track.name), custom: Boolean(track.custom),
+          level: Number(track.level) || 0, voice: track.voice, color: fromBank ? fromBank.color : track.color,
+        });
+      }
+    });
+  }
+  if (Array.isArray(saved.moves)) {
+    saved.moves.slice(0, maxMoves).forEach(move => moves.push({ name: String(move.name), levels: new Map(move.levels), seasonal: new Set(move.seasonal) }));
+  }
+  if (Number.isInteger(saved.activeMove) && saved.activeMove > 0 && moves[saved.activeMove]) activeMove = moves[saved.activeMove];
+  if (Array.isArray(saved.steps) && saved.steps.length) steps = saved.steps.slice(0, maxSteps).map(item => ({ what: String(item.what || ''), who: String(item.who || '') }));
+  if ([0, 1, 2].includes(saved.step)) step = saved.step;
+}
+
+// ---------- live sync with the facilitator board ----------
+let syncTimer;
+let syncing = false;
+let syncAgain = false;
+let lastSent = '';
+
+function setSync(state) {
+  const chip = byId('sync-chip');
+  chip.className = `chip sync-chip ${state}`;
+  chip.textContent = { ok: 'מסונכרן ✓', busy: 'שולח…', error: 'אין חיבור · מנסה שוב' }[state] ?? 'לא מחובר';
+}
+
+function payload() {
+  return JSON.stringify({
+    id: participant.id, name: participant.name, school: participant.school, stage: step,
+    tracks: baseline.map(track => track.custom ? { id: track.id, name: track.name, level: track.level } : { id: track.id, level: track.level }),
+    moves: moves.slice(1).map(move => ({
+      name: move.name,
+      levels: Object.fromEntries(mixTracks(move).map(track => [track.id, track.level])),
+      event: move.levels.has(surprise.id),
+    })),
+    steps: steps.filter(item => item.what.trim() || item.who.trim()).map(item => ({ what: item.what.trim(), who: item.who.trim() })),
+  });
+}
+
+function queueSync(delay = 900) {
+  save();
+  if (!participant.id || !participant.name) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(sync, delay);
+}
+
+async function sync() {
+  if (syncing) { syncAgain = true; return; }
+  const body = payload();
+  if (body === lastSent) { setSync('ok'); return; }
+  syncing = true;
+  setSync('busy');
+  try {
+    const response = await fetch(endpoint, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error('rejected');
+    lastSent = body;
+    setSync('ok');
+  } catch {
+    setSync('error');
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(sync, 5000);
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; queueSync(200); }
+  }
+}
+
+// ---------- mixes ----------
 function mixTracks(move) {
   if (move === referenceMix) return baseline;
   const inventory = move.levels.has(surprise.id) ? [...baseline, surprise] : baseline;
-  return inventory.map(track => ({
-    ...track, level: move.levels.get(track.id) ?? track.level, seasonal: move.seasonal.has(track.id),
-  }));
+  return inventory.map(track => ({ ...track, level: move.levels.get(track.id) ?? track.level, seasonal: move.seasonal.has(track.id) }));
 }
 
 const currentTracks = () => step === 0 ? baseline : mixTracks(activeMove);
@@ -44,28 +136,30 @@ const looper = createLooper(byId('ring'), currentTracks, (playing, count) => {
   byId('play-state').textContent = playing ? 'מנגן' : 'עצור';
   byId('play-state').classList.toggle('live', playing);
   byId('stop').disabled = !playing;
+  byId('play').disabled = playing;
 }, beats => visibleLeds.forEach(led => led.classList.toggle('hit', beats.has(led.dataset.led))));
 
 function startAudio() {
   looper.start().then(() => { byId('audio-warning').hidden = true; }).catch(() => { byId('audio-warning').hidden = false; });
 }
 
-function optionalCount() {
-  return baseline.filter(track => !track.fixed).length;
+function renderMeter() {
+  const load = loadOf(currentTracks().map(track => track.level));
+  byId('meter-fill').style.width = `${Math.max(4, load * 100)}%`;
+  byId('meter-fill').style.background = `hsl(${150 - 150 * load} 85% 55%)`;
+  byId('meter-text').textContent = loadLabel(load);
 }
 
-function resetSyncMessage() {
-  byId('sync-status').textContent = sentSnapshot ? 'שינוי ברצועות יישלח במעבר הבא.' : '';
-  byId('sync-status').classList.remove('error');
-  byId('retry-sync').hidden = byId('continue-local').hidden = true;
-}
+const optionalCount = () => baseline.filter(track => !track.fixed).length;
 
 function addTrack(entry) {
   if (optionalCount() >= maxOptional) return;
-  const colorIndex = optionalColors.findIndex(color => !baseline.some(track => track.color === color));
-  baseline.push({ ...entry, level: 60, voice: optionalVoices[colorIndex], color: optionalColors[colorIndex] });
-  resetSyncMessage();
+  const voice = optionalVoices.find(name => !baseline.some(track => track.voice === name));
+  const color = entry.custom ? customColors.find(item => !baseline.some(track => track.color === item)) : entry.color;
+  baseline.push({ id: entry.id, name: entry.name, custom: Boolean(entry.custom), level: 60, voice, color });
+  byId('ring-note').textContent = `נוספה רצועה: ${entry.name} · הכלי שלה: ${voiceNames[voice]}.`;
   render();
+  queueSync();
   if (!manuallyStopped) startAudio();
 }
 
@@ -74,8 +168,8 @@ function removeTrack(id) {
   if (index === -1) return;
   baseline.splice(index, 1);
   [draftMix, ...moves.slice(1)].forEach(move => { move.levels.delete(id); move.seasonal.delete(id); });
-  resetSyncMessage();
   render();
+  queueSync();
 }
 
 function renderBank() {
@@ -83,9 +177,9 @@ function renderBank() {
   const atLimit = count >= maxOptional;
   byId('bank').innerHTML = choices.map(entry => {
     const chosen = baseline.find(track => track.id === entry.id);
-    return `<button class="chipbtn${chosen ? ' on' : ''}" data-track="${entry.id}" type="button" aria-pressed="${Boolean(chosen)}"${chosen ? ` style="--track:${chosen.color}"` : atLimit ? ' disabled' : ''}>${safe(entry.name)}</button>`;
+    return `<button class="chipbtn${chosen ? ' on' : ''}" data-track="${entry.id}" type="button" aria-pressed="${Boolean(chosen)}" style="--track:${entry.color}"${!chosen && atLimit ? ' disabled' : ''}>${safe(entry.name)}</button>`;
   }).join('');
-  byId('track-count').textContent = `נבחרו ${count} רצועות נלוות מתוך ${maxOptional} · ועוד שלוש קבועות${atLimit ? ' — כדי להחליף, הסירי רצועה' : ''}`;
+  byId('track-count').textContent = `נבחרו ${count} רצועות נלוות מתוך ${maxOptional} · ועוד שלוש קבועות${atLimit ? ' · כדי להחליף, הסירי רצועה' : ''}`;
   byId('track-count').classList.remove('error');
   byId('custom-name').disabled = atLimit;
   byId('custom-form').querySelector('button').disabled = atLimit;
@@ -98,17 +192,19 @@ function renderTrackRows() {
   host.replaceChildren();
   currentTracks().forEach(track => {
     const row = document.createElement('div');
-    const isEvent = track === surprise || track.id === surprise.id;
+    const isEvent = track.id === surprise.id;
     row.className = `track${track.fixed ? ' fixed' : ''}${track.level === 0 ? ' muted' : ''}`;
     row.style.setProperty('--track', track.color);
+    const tag = track.fixed ? 'קבועה' : isEvent ? 'אירוע' : '';
     row.innerHTML = `<div class="track-heading"><span class="led" data-led="${track.id}"></span>
-      <span class="track-name">${safe(track.name)}</span>${track.fixed || isEvent ? `<span class="tag">${track.fixed ? 'קבועה' : 'אירוע'}</span>` : ''}
+      <span class="track-name">${safe(track.name)}</span>${tag ? `<span class="tag">${tag}</span>` : ''}
+      <span class="voice">${voiceNames[track.voice] ?? ''}</span>
       <span class="track-value">${track.level ? `${track.level}%` : 'כבויה'}</span></div>
       <input class="slider" type="range" min="${track.fixed ? 10 : 0}" max="100" step="5" value="${track.level}" aria-label="עוצמת ${safe(track.name)}" ${(mode === 1 && activeMove === referenceMix) ? 'disabled' : ''}>`;
     const options = document.createElement('div');
     options.className = 'track-options';
 
-    if (mode === 1 && activeMove !== referenceMix) {
+    if (mode === 1 && activeMove !== referenceMix && !isEvent) {
       const timing = document.createElement('button');
       timing.className = `chipbtn${track.seasonal ? ' on' : ''}`;
       timing.type = 'button';
@@ -121,6 +217,7 @@ function renderTrackRows() {
         timing.textContent = enabled ? 'רק חלק מהשנה' : 'כל השנה';
         timing.setAttribute('aria-pressed', String(enabled));
         looper.draw();
+        queueSync();
       });
       options.append(timing);
     }
@@ -134,15 +231,14 @@ function renderTrackRows() {
       remove.addEventListener('click', () => {
         if (isEvent) {
           activeMove.levels.delete(track.id);
-          activeMove.seasonal.delete(track.id);
           byId('ring-note').textContent = ringNotes[1];
           byId('ring-note').classList.remove('peach');
           render();
+          queueSync();
           byId('event').focus();
         } else {
           removeTrack(track.id);
-          const choice = byId('bank').querySelector(`[data-track="${track.id}"]`);
-          (choice ?? byId('custom-name')).focus({ preventScroll: true });
+          (byId('bank').querySelector(`[data-track="${track.id}"]`) ?? byId('custom-name')).focus({ preventScroll: true });
         }
       });
       options.append(remove);
@@ -157,13 +253,15 @@ function renderTrackRows() {
     updateFill();
     slider.addEventListener('input', () => {
       const level = Number(slider.value);
-      if (mode === 0) { track.level = level; resetSyncMessage(); }
+      if (mode === 0) track.level = level;
       else activeMove.levels.set(track.id, level);
       row.querySelector('.track-value').textContent = level ? `${level}%` : 'כבויה';
       row.classList.toggle('muted', level === 0);
       updateFill();
+      renderMeter();
       looper.draw();
       if (mode === 1) renderStatement();
+      queueSync(1200);
     });
     slider.addEventListener('change', () => {
       if (mode === 1) renderComparison();
@@ -188,25 +286,24 @@ function renderMoves() {
       byId('ring-note').textContent = ringNotes[1];
       byId('ring-note').classList.remove('peach');
       render();
+      save();
       byId('moves').querySelector('.on')?.focus({ preventScroll: true });
     });
     return button;
   }));
-  byId('move-name').disabled = count >= 3;
-  byId('move-form').querySelector('button').disabled = count >= 3;
+  byId('move-name').disabled = count >= maxMoves;
+  byId('move-form').querySelector('button').disabled = count >= maxMoves;
   byId('event').disabled = activeMove === referenceMix || activeMove.levels.has(surprise.id);
 }
 
-function loudest(tracks) {
-  return tracks.filter(track => track.level > 0).sort((first, second) => second.level - first.level);
-}
-
 function statement(tracks) {
-  const live = loudest(tracks);
+  const live = tracks.filter(track => track.level > 0).sort((first, second) => second.level - first.level);
+  if (!live.length) return 'כל הרצועות כבויות.';
   const names = live.slice(0, 2).map(track => `<strong>${safe(track.name)}</strong>`).join(' ו־');
-  const quietest = live.length > 2 ? ` ובעוצמה הנמוכה ביותר: <strong>${safe(live.at(-1).name)}</strong>` : '';
-  const load = live.reduce((sum, track) => sum + track.level, 0);
-  return `הרצועות הבולטות בתמהיל: ${names}${quietest}.${load > 415 ? ' התמהיל עמוס — איזו רצועה אפשר להנמיך?' : ''}`;
+  const quietest = live.length > 2 ? `, ובעוצמה הנמוכה ביותר: <strong>${safe(live.at(-1).name)}</strong>` : '';
+  const load = loadOf(tracks.map(track => track.level));
+  const verdict = load >= 0.5 ? ' התמהיל עמוס. איזו רצועה אפשר להנמיך?' : load >= 0.15 ? ' התמהיל מלא, אבל עוד נשמע.' : ' התמהיל מאוזן.';
+  return `הרצועות הבולטות בתמהיל: ${names}${quietest}.${verdict}`;
 }
 
 function renderStatement() {
@@ -217,7 +314,7 @@ function comparison(mixes) {
   const levels = mixes.map(move => new Map(mixTracks(move).map(track => [track.id, track.level])));
   const inventory = levels.some(map => map.has(surprise.id)) ? [...baseline, surprise] : baseline;
   return `<div class="table-wrap"><table><thead><tr><th scope="col">רצועה</th>${mixes.map(move => `<th scope="col">${safe(move.name)}</th>`).join('')}</tr></thead><tbody>${inventory.map(track =>
-    `<tr><td><span style="color:${track.color}">●</span> ${safe(track.name)}</td>${levels.map(map => {
+    `<tr><td><span class="dot" style="--track:${track.color}"></span>${safe(track.name)}</td>${levels.map(map => {
       const value = map.get(track.id) ?? 0;
       return `<td><div class="bar" style="--level:${value}%;--bar-color:${track.color}"><i></i><span>${value}</span></div></td>`;
     }).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -229,27 +326,56 @@ function renderComparison() {
     : '<div class="note">הוסיפי מהלך כדי להשוות את הכיוונון שלו למנגינה המקורית.</div>';
 }
 
+function renderSteps() {
+  const host = byId('steps');
+  host.replaceChildren(...steps.map((item, index) => {
+    const row = document.createElement('li');
+    row.className = 'step-row';
+    row.innerHTML = `<span class="step-num">${index + 1}</span>
+      <div class="step-fields">
+        <input class="field" maxlength="300" placeholder="הצעד" aria-label="צעד ${index + 1}">
+        <input class="field who-field" maxlength="120" placeholder="עם מי? שותפים לביצוע" aria-label="שותפים לצעד ${index + 1}">
+      </div>
+      <button class="iconbtn" type="button" aria-label="מחיקת צעד ${index + 1}">✕</button>`;
+    const [what, who] = row.querySelectorAll('input');
+    what.value = item.what;
+    who.value = item.who;
+    what.addEventListener('input', () => { item.what = what.value; queueSync(1500); if (!byId('result').hidden) renderCard(); });
+    who.addEventListener('input', () => { item.who = who.value; queueSync(1500); if (!byId('result').hidden) renderCard(); });
+    row.querySelector('.iconbtn').addEventListener('click', () => {
+      steps.splice(index, 1);
+      if (!steps.length) steps.push({ what: '', who: '' });
+      renderSteps();
+      queueSync();
+    });
+    return row;
+  }));
+  byId('add-step').disabled = steps.length >= maxSteps;
+}
+
 function renderCard() {
-  const name = byId('personal-name').value.trim() || 'רכזת כיתות תקשורת';
-  const domain = byId('personal-domain').value.trim();
-  const plan = byId('action-plan').value.trim();
+  const filled = steps.filter(item => item.what.trim() || item.who.trim());
   byId('personal-card').innerHTML = `<div class="personal-top"><small>הלופר שלי · כרטיס אישי</small>
-    <h2>המנגינה שלי</h2><p>${safe(name)}${domain ? ` · ${safe(domain)}` : ''}</p></div>
+    <h2>המנגינה שלי</h2><p>${safe(participant.name)}${participant.school ? ` · ${safe(participant.school)}` : ''}</p></div>
     <div class="personal-body"><h3>המהלך שאני מקדמת</h3><p>${moves.length > 1 ? moves.slice(1).map(move => safe(move.name)).join(' · ') : 'טרם נוסף מהלך.'}</p>
     <h3>המנגינה שלי במילים</h3><p>${statement(mixTracks(activeMove))}</p>
     <h3>הרצועות שלי והכיוונון שלי</h3>${comparison(moves.length > 1 || activeMove === referenceMix ? moves : [referenceMix, activeMove])}
-    <h3>קידום המהלך</h3><p>${plan ? safe(plan) : 'טרם נכתבו צעדים אופרטיביים ושותפים לביצוע.'}</p></div>`;
+    <h3>הצעדים לקידום המהלך</h3>${filled.length
+      ? `<ol class="card-steps">${filled.map(item => `<li><span>${safe(item.what || '—')}</span>${item.who ? `<em>עם: ${safe(item.who)}</em>` : ''}</li>`).join('')}</ol>`
+      : '<p>טרם נכתבו צעדים.</p>'}</div>`;
 }
 
 function render() {
   renderTrackRows();
   if (step === 0) renderBank();
   if (step === 1) { renderMoves(); renderStatement(); renderComparison(); }
+  if (step === 2) renderSteps();
   if (!byId('result').hidden) renderCard();
+  renderMeter();
   looper.draw();
 }
 
-function showStep(target) {
+function showStep(target, { scroll = true } = {}) {
   step = target;
   [0, 1, 2].forEach(index => { byId(`step-${index}`).hidden = index !== step; });
   byId('stepbar').querySelectorAll('button').forEach((button, index) => {
@@ -263,75 +389,67 @@ function showStep(target) {
   byId('ring-note').textContent = ringNotes[step];
   byId('ring-note').classList.remove('peach');
   render();
-  byId('stepbar').querySelector('.on').focus({ preventScroll: true });
-  byId('stepbar').scrollIntoView({ block: 'start' });
-}
-
-function snapshot() {
-  return JSON.stringify({
-    levels: Object.fromEntries(baseline.filter(track => !track.custom).map(track => [track.id, track.level])),
-    customLevels: baseline.filter(track => track.custom).map(track => track.level),
-  });
-}
-
-async function sendFirstStep(target) {
-  if (submitting) return;
-  if (optionalCount() === 0) {
-    byId('track-count').textContent = 'בחרי לפחות רצועה נלווית אחת לפני המעבר לשלב הבא.';
-    byId('track-count').classList.add('error');
-    byId('track-count').scrollIntoView({ block: 'center' });
-    return;
-  }
-  const current = snapshot();
-  if (current === sentSnapshot) {
-    byId('sync-status').textContent = 'תוצאות שלב 1 נשלחו ללא פרטים מזהים.';
-    showStep(target);
-    return;
-  }
-  pendingStep = target;
-  submitting = true;
-  byId('sync-status').classList.remove('error');
-  byId('sync-status').textContent = 'שולחת את תוצאות השלב הראשון…';
-  byId('retry-sync').hidden = byId('continue-local').hidden = true;
-  ['bank', 'custom-form', 'baseline-tracks'].forEach(id => { byId(id).inert = true; });
-  byId('next').disabled = true;
-  try {
-    localId ??= crypto.randomUUID();
-    const response = await fetch(endpoint, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: localId, ...JSON.parse(current) }),
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!response.ok) throw new Error('Submission rejected');
-    sentSnapshot = current;
-    byId('sync-status').textContent = 'תוצאות שלב 1 נשלחו ללא פרטים מזהים.';
-    showStep(target);
-  } catch {
-    byId('sync-status').textContent = 'השליחה לא אושרה. אפשר לנסות שוב או להמשיך בעבודה האישית.';
-    byId('sync-status').classList.add('error');
-    byId('retry-sync').hidden = byId('continue-local').hidden = false;
-    byId('retry-sync').focus();
-  } finally {
-    ['bank', 'custom-form', 'baseline-tracks'].forEach(id => { byId(id).inert = false; });
-    byId('next').disabled = false;
-    submitting = false;
+  queueSync(100);
+  if (scroll) {
+    byId('stepbar').querySelector('.on').focus({ preventScroll: true });
+    byId('stepbar').scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 }
 
 function navigate(target) {
-  if (submitting || step === target) return;
-  if (step === 0) void sendFirstStep(target);
-  else showStep(target);
+  if (step === target || target < 0 || target > 2) return;
+  if (step === 0 && target > 0 && optionalCount() === 0) {
+    byId('track-count').textContent = 'בחרי לפחות רצועה נלווית אחת לפני המעבר לשלב הבא.';
+    byId('track-count').classList.add('error');
+    byId('track-count').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    return;
+  }
+  showStep(target);
 }
 
+// ---------- intro (name + school) ----------
+function showWho() {
+  byId('who-name').textContent = participant.name;
+  byId('who-school').textContent = participant.school;
+}
+
+function openIntro() {
+  byId('intro-name').value = participant.name;
+  byId('intro-school').value = participant.school;
+  byId('intro').hidden = false;
+  document.body.classList.add('locked');
+  setTimeout(() => byId(participant.name ? 'intro-school' : 'intro-name').focus(), 50);
+}
+
+byId('intro-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const name = byId('intro-name').value.trim();
+  const school = byId('intro-school').value.trim();
+  if (!name || !school) {
+    byId('intro-error').textContent = !name ? 'כתבי את שמך.' : 'כתבי את שם בית הספר.';
+    byId(!name ? 'intro-name' : 'intro-school').focus();
+    return;
+  }
+  byId('intro-error').textContent = '';
+  participant.name = name;
+  participant.school = school;
+  participant.id ||= crypto.randomUUID();
+  byId('intro').hidden = true;
+  document.body.classList.remove('locked');
+  showWho();
+  queueSync(50);
+  manuallyStopped = false;
+  startAudio();
+});
+byId('edit-who').addEventListener('click', openIntro);
+
+// ---------- events ----------
 byId('stepbar').addEventListener('click', event => {
   const button = event.target.closest('button[data-step]');
   if (button) navigate(Number(button.dataset.step));
 });
 byId('next').addEventListener('click', () => navigate(step + 1));
 byId('back').addEventListener('click', () => navigate(step - 1));
-byId('retry-sync').addEventListener('click', () => sendFirstStep(pendingStep));
-byId('continue-local').addEventListener('click', () => showStep(pendingStep));
 byId('bank').addEventListener('click', event => {
   const button = event.target.closest('button[data-track]');
   if (!button) return;
@@ -357,18 +475,19 @@ byId('move-form').addEventListener('submit', event => {
   event.preventDefault();
   const input = byId('move-name');
   const name = input.value.trim();
-  if (!name || moves.length >= 4) return;
+  if (!name || moves.length > maxMoves) return;
   if (moves.some(move => move.name === name)) {
     input.setCustomValidity('כבר קיים מהלך בשם הזה.');
     input.reportValidity();
     return;
   }
-  activeMove = { name, levels: new Map(mixTracks(activeMove).map(track => [track.id, track.level])), seasonal: new Set(activeMove.seasonal ?? []) };
+  activeMove = { name, levels: new Map(mixTracks(activeMove).filter(track => track.id !== surprise.id).map(track => [track.id, track.level])), seasonal: new Set(activeMove.seasonal ?? []) };
   moves.push(activeMove);
   input.value = '';
   byId('ring-note').textContent = `המהלך ״${name}״ נוסף. עכשיו כווני אליו את הרצועות.`;
   byId('ring-note').classList.remove('peach');
   render();
+  queueSync();
 });
 byId('move-name').addEventListener('input', event => event.target.setCustomValidity(''));
 byId('event').addEventListener('click', () => {
@@ -377,17 +496,31 @@ byId('event').addEventListener('click', () => {
   byId('ring-note').classList.add('peach');
   byId('ring-note').textContent = 'אירוע נכנס בעוצמה של 100%. הרצועות האחרות לא השתנו. מה כדאי להנמיך עכשיו?';
   render();
+  queueSync();
   startAudio();
+});
+byId('add-step').addEventListener('click', () => {
+  if (steps.length >= maxSteps) return;
+  steps.push({ what: '', who: '' });
+  renderSteps();
+  byId('steps').lastElementChild?.querySelector('input')?.focus();
 });
 byId('play').addEventListener('click', () => { manuallyStopped = false; startAudio(); });
 byId('stop').addEventListener('click', () => { manuallyStopped = true; looper.stop(); });
 byId('show-card').addEventListener('click', () => {
   renderCard();
   byId('result').hidden = false;
-  byId('result').scrollIntoView({ block: 'start' });
+  byId('result').scrollIntoView({ block: 'start', behavior: 'smooth' });
 });
-['personal-name', 'personal-domain', 'action-plan'].forEach(id => byId(id).addEventListener('input', () => {
-  if (!byId('result').hidden) renderCard();
-}));
+window.addEventListener('online', () => queueSync(100));
 
-render();
+// ---------- start ----------
+restore();
+showWho();
+showStep(step, { scroll: false });
+if (participant.id && participant.name && participant.school) {
+  byId('intro').hidden = true;
+  queueSync(300);
+} else {
+  openIntro();
+}

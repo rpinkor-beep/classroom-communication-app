@@ -1,148 +1,298 @@
-import { tracks as catalog, endpoint } from './catalog.mjs';
+import { tracks as catalog, trackInfo, endpoint, loadOf, loadLabel } from './catalog.mjs';
+import { createLooper, fixedVoices, optionalVoices, voiceNames } from './audio.mjs';
 
 const byId = id => document.getElementById(id);
-const inventory = [...catalog, { id: 'custom', name: 'רצועות אישיות (במצטבר)' }];
-const clock = new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit' });
-let summary;
-let refreshing = false;
-let generation = 0;
+const safe = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+const customColors = ['#e8e1ff', '#b9f3ff', '#ffe1b9', '#d6ffb9', '#ffc9e0'];
+const fixedIds = catalog.filter(track => track.initial !== undefined).map(track => track.id);
+const stageNames = ['שלב 1', 'שלב 2', 'שלב 3'];
+const tokenKey = 'looper-facilitator-token';
+const pollMs = 2500;
 
+let people = [];
+let lastJson = '';
+let lastOk = 0;
+let generation = 0;
+let refreshing = false;
+let showAllNames = false;
+const revealed = new Set();
+let detailId = null;
+
+// ---------- token ----------
+function storedToken() { try { return sessionStorage.getItem(tokenKey) || ''; } catch { return ''; } }
+function storeToken(token) { try { token ? sessionStorage.setItem(tokenKey, token) : sessionStorage.removeItem(tokenKey); } catch { /* ignore */ } }
+function authHeaders(extra = {}) {
+  const token = storedToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
+// ---------- participant → playable tracks ----------
+function playable(person) {
+  let optionalIndex = 0;
+  let customIndex = 0;
+  return person.data.tracks.map(track => {
+    const info = trackInfo(track.id);
+    const fixedIndex = fixedIds.indexOf(track.id);
+    if (fixedIndex >= 0) return { id: track.id, name: info.name, level: track.level, fixed: true, voice: fixedVoices[fixedIndex], color: info.color };
+    const voice = optionalVoices[optionalIndex++ % optionalVoices.length];
+    if (info) return { id: track.id, name: info.name, level: track.level, voice, color: info.color };
+    return { id: track.id, name: track.name, custom: true, level: track.level, voice, color: customColors[customIndex++ % customColors.length] };
+  });
+}
+
+function groupTracks() {
+  const count = people.length || 1;
+  const sums = new Map(catalog.map(track => [track.id, 0]));
+  let customSum = 0;
+  people.forEach(person => {
+    let customMax = 0;
+    person.data.tracks.forEach(track => {
+      if (sums.has(track.id)) sums.set(track.id, sums.get(track.id) + track.level);
+      else customMax = Math.max(customMax, track.level);
+    });
+    customSum += customMax;
+  });
+  const fixed = fixedIds.map((id, index) => ({
+    id, name: trackInfo(id).name, fixed: true, voice: fixedVoices[index], color: trackInfo(id).color,
+    level: Math.max(10, Math.round(sums.get(id) / count)),
+  }));
+  const optional = [
+    ...catalog.filter(track => track.initial === undefined).map(track => ({ id: track.id, name: track.name, color: track.color, level: Math.round(sums.get(track.id) / count) })),
+    { id: 'custom', name: 'רצועות אישיות', color: customColors[0], level: Math.round(customSum / count) },
+  ].filter(track => track.level > 0).sort((a, b) => b.level - a.level).slice(0, 5)
+    .map((track, index) => ({ ...track, voice: optionalVoices[index] }));
+  return [...fixed, ...optional];
+}
+
+// ---------- players ----------
+let groupMix = [];
+const groupLooper = createLooper(byId('group-ring'), () => groupMix, playing => {
+  byId('group-play').disabled = playing;
+  byId('group-stop').disabled = !playing;
+}, () => {}, { size: 380 });
+
+let detailMix = [];
+let detailLooper;
+
+function stopAll() {
+  groupLooper.stop();
+  detailLooper?.stop();
+}
+
+// ---------- rendering ----------
 function setStatus(id, text, error = false) {
   const node = byId(id);
   node.textContent = text;
   node.classList.toggle('error', error);
 }
 
-function changePresentation(active) {
-  document.body.classList.toggle('presenting', active);
-  byId('present').setAttribute('aria-pressed', String(active));
-  byId('present').textContent = active ? 'יציאה ממצב הקרנה' : 'מצב הקרנה';
+function miniRing(tracks) {
+  const active = tracks.filter(track => track.level > 0);
+  const inner = 12;
+  const outer = 44;
+  const rings = active.map((track, index) => {
+    const radius = active.length === 1 ? 28 : inner + (outer - inner) * index / (active.length - 1);
+    return `<circle cx="50" cy="50" r="${radius.toFixed(1)}" fill="none" stroke="${track.color}" stroke-width="${(1 + track.level / 22).toFixed(1)}" stroke-opacity="${(0.35 + track.level / 160).toFixed(2)}"/>`;
+  }).join('');
+  const load = loadOf(tracks.map(track => track.level));
+  const arc = Math.max(0.04, load) * 2 * Math.PI * 48;
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">${rings}
+    <circle cx="50" cy="50" r="48" fill="none" stroke="hsl(${150 - 150 * load} 85% 58%)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${arc.toFixed(1)} 999" transform="rotate(-90 50 50)"/></svg>`;
+}
+
+function isShown(person) { return showAllNames || revealed.has(person.id); }
+
+function renderTrackBars() {
+  const total = people.length;
+  const stats = new Map(catalog.map(track => [track.id, { selected: 0, sum: 0 }]));
+  const custom = { selected: 0, sum: 0, count: 0 };
+  people.forEach(person => {
+    let hasCustom = false;
+    person.data.tracks.forEach(track => {
+      const stat = stats.get(track.id);
+      if (stat) { stat.selected += 1; stat.sum += track.level; } else { hasCustom = true; custom.sum += track.level; custom.count += 1; }
+    });
+    if (hasCustom) custom.selected += 1;
+  });
+  let items = catalog.map((track, order) => {
+    const stat = stats.get(track.id);
+    return { ...track, order, selected: stat.selected, average: stat.selected ? Math.round(stat.sum / stat.selected) : 0 };
+  });
+  items.push({ id: 'custom', name: 'רצועות אישיות (במצטבר)', color: customColors[0], order: 99, selected: custom.selected, average: custom.count ? Math.round(custom.sum / custom.count) : 0 });
+  const ordering = byId('sort').value;
+  if (ordering === 'selection') items.sort((a, b) => b.selected - a.selected || b.average - a.average);
+  if (ordering === 'volume') items.sort((a, b) => b.average - a.average || b.selected - a.selected);
+  byId('track-bars').innerHTML = items.map(item => {
+    const share = total ? Math.round(100 * item.selected / total) : 0;
+    return `<div class="tb${item.selected ? '' : ' none'}" style="--track:${item.color}">
+      <div class="tb-name">${safe(item.name)}${item.initial !== undefined ? '<span class="tag">קבועה</span>' : ''}</div>
+      <div class="tb-bars">
+        <div class="tb-sel" title="${item.selected} מתוך ${total}"><i style="width:${share}%"></i><span>${item.selected}/${total}</span></div>
+        <div class="tb-vol"><i style="width:${item.average}%"></i><span>${item.selected ? `${item.average}%` : '—'}</span></div>
+      </div></div>`;
+  }).join('');
+}
+
+function personCard(person) {
+  const tracks = playable(person);
+  const load = loadOf(tracks.map(track => track.level));
+  const shown = isShown(person);
+  const top = [...tracks].filter(track => !track.fixed).sort((a, b) => b.level - a.level).slice(0, 3);
+  const steps = person.data.steps.length;
+  return `<article class="person" data-id="${person.id}" tabindex="0" role="button" aria-label="פתיחת המנגינה של משתתפת ${person.number}">
+    <div class="person-ring">${miniRing(tracks)}</div>
+    <div class="person-info">
+      <div class="person-title">
+        ${shown ? `<b>${safe(person.name)}</b><small>${safe(person.school)}</small>` : `<b>משתתפת ${person.number}</b>`}
+      </div>
+      <div class="person-tags"><span class="load ${load >= 0.5 ? 'hi' : load >= 0.15 ? 'mid' : 'lo'}">${loadLabel(load)}</span><span class="stage">${stageNames[person.stage]}</span>${person.data.moves.length ? `<span class="stage">${person.data.moves.length} מהלכים</span>` : ''}${steps ? `<span class="stage">${steps} צעדים</span>` : ''}</div>
+      <div class="person-top">${top.map(track => `<span style="--track:${track.color}"><i></i>${safe(track.name)}</span>`).join('')}</div>
+    </div>
+    <button class="namebtn" type="button" data-name="${person.id}" aria-pressed="${shown}">${shown ? 'הסתרה' : 'שם'}</button>
+  </article>`;
+}
+
+function renderPeople() {
+  byId('people').innerHTML = people.map(personCard).join('');
+}
+
+function renderDetail() {
+  const person = people.find(item => item.id === detailId);
+  if (!person) { byId('detail').close(); return; }
+  const tracks = playable(person);
+  detailMix = tracks;
+  const shown = isShown(person);
+  const load = loadOf(tracks.map(track => track.level));
+  const moves = person.data.moves;
+  byId('detail-body').innerHTML = `
+    <header class="detail-head">
+      <div>${shown ? `<h2>${safe(person.name)}</h2><p>${safe(person.school)}</p>` : `<h2>משתתפת ${person.number}</h2><p>השם מוסתר</p>`}</div>
+      <button class="namebtn" type="button" data-name="${person.id}" aria-pressed="${shown}">${shown ? 'הסתרה' : 'שם'}</button>
+    </header>
+    <div class="detail-grid">
+      <div class="detail-player">
+        <canvas id="detail-ring" class="ring" width="300" height="300"></canvas>
+        <div class="meter"><span class="meter-label">מד עומס</span><span class="meter-bar"><i style="width:${Math.max(4, load * 100)}%;background:hsl(${150 - 150 * load} 85% 55%)"></i></span><b>${loadLabel(load)}</b></div>
+        <div class="controls"><button class="btn primary" id="detail-play" type="button">▶ השמעה</button><button class="btn" id="detail-stop" type="button">■ עצירה</button></div>
+      </div>
+      <div>
+        <h3>הרצועות (${stageNames[0]})</h3>
+        <div class="detail-tracks">${tracks.map(track => `<div class="dt" style="--track:${track.color}"><span class="dt-name">${safe(track.name)}${track.fixed ? ' <span class="tag">קבועה</span>' : ''}<small>${voiceNames[track.voice] ?? ''}</small></span><span class="dt-bar"><i style="width:${track.level}%"></i></span><b>${track.level}%</b></div>`).join('')}</div>
+        <h3>המהלכים (${stageNames[1]})</h3>
+        ${moves.length ? moves.map(move => `<div class="move"><b>${safe(move.name)}</b>${move.event ? '<span class="tag hot">אירוע לא מתוכנן</span>' : ''}
+          <div class="move-bars">${(move.event ? [...tracks, { id: 'surprise', name: 'אירוע שלא היה בתוכנית', color: '#ff3b3b', level: 0 }] : tracks).map(track => { const level = move.levels[track.id] ?? 0; const delta = level - track.level; return `<span title="${safe(track.name)}: ${level}%" style="--track:${track.color};--h:${level}%"><i></i>${delta ? `<em>${delta > 0 ? '+' : ''}${delta}</em>` : ''}</span>`; }).join('')}</div></div>`).join('') : '<p class="muted">טרם נוסף מהלך.</p>'}
+        <h3>הצעדים לקידום המהלך (${stageNames[2]})</h3>
+        ${person.data.steps.length ? `<ol class="card-steps">${person.data.steps.map(item => `<li><span>${safe(item.what || '—')}</span>${item.who ? `<em>עם: ${safe(item.who)}</em>` : ''}</li>`).join('')}</ol>` : '<p class="muted">טרם נכתבו צעדים.</p>'}
+      </div>
+    </div>`;
+  const wasPlaying = detailLooper?.isPlaying();
+  detailLooper?.stop();
+  detailLooper = createLooper(byId('detail-ring'), () => detailMix, playing => {
+    const play = byId('detail-play');
+    const stop = byId('detail-stop');
+    if (play) play.disabled = playing;
+    if (stop) stop.disabled = !playing;
+  }, () => {}, { size: 300 });
+  byId('detail-play').addEventListener('click', () => { groupLooper.stop(); detailLooper.start().catch(() => {}); });
+  byId('detail-stop').addEventListener('click', () => detailLooper.stop());
+  if (wasPlaying) detailLooper.start().catch(() => {});
+}
+
+function renderAll() {
+  const total = people.length;
+  byId('total').textContent = total;
+  [0, 1, 2].forEach(stage => { byId(`stage-${stage}`).textContent = people.filter(person => person.stage === stage).length; });
+  byId('empty').hidden = total !== 0;
+  byId('content').hidden = total === 0;
+  groupMix = groupTracks();
+  const load = loadOf(groupMix.map(track => track.level));
+  byId('group-meter').style.width = `${Math.max(4, load * 100)}%`;
+  byId('group-meter').style.background = `hsl(${150 - 150 * load} 85% 55%)`;
+  byId('group-meter-text').textContent = loadLabel(load);
+  groupLooper.draw();
+  renderTrackBars();
+  renderPeople();
 }
 
 function showGate(message = '') {
   generation += 1;
-  summary = undefined;
-  byId('total').textContent = '0';
-  byId('report-rows').replaceChildren();
-  byId('loading').hidden = byId('report').hidden = true;
+  storeToken('');
+  stopAll();
+  people = [];
+  lastJson = '';
+  byId('board').hidden = byId('loading').hidden = true;
   byId('gate').hidden = false;
   byId('code').value = '';
-  changePresentation(false);
+  document.body.classList.remove('presenting');
   setStatus('login-status', message, Boolean(message));
-  if (message) byId('code').focus();
+  byId('code').focus();
 }
 
-function meter(value, text, volume = false) {
-  const bar = document.createElement('div');
-  bar.className = 'bar';
-  bar.style.setProperty('--level', `${value}%`);
-  if (volume) bar.style.setProperty('--bar-color', '#548abb');
-  const fill = document.createElement('i');
-  fill.setAttribute('aria-hidden', 'true');
-  const label = document.createElement('span');
-  label.textContent = text;
-  bar.append(fill, label);
-  return bar;
-}
-
-function renderReport() {
-  if (!summary) return;
-  const { total, tracks } = summary;
-  byId('total').textContent = total;
-  byId('empty').hidden = total !== 0;
-  byId('report-table').hidden = total === 0;
-  if (!total) { byId('report-rows').replaceChildren(); return; }
-
-  const stats = new Map(tracks.map(track => [track.id, track]));
-  const ordering = byId('sort').value;
-  const items = inventory.map(track => ({ ...track, ...stats.get(track.id) }));
-  if (ordering === 'selection') items.sort((first, second) => second.selected - first.selected || (second.average ?? -1) - (first.average ?? -1));
-  if (ordering === 'volume') items.sort((first, second) => (second.average ?? -1) - (first.average ?? -1) || second.selected - first.selected);
-
-  byId('report-rows').replaceChildren(...items.map(track => {
-    const row = document.createElement('tr');
-    const label = row.insertCell();
-    label.textContent = track.name;
-    if (track.initial !== undefined) {
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = 'קבועה';
-      label.append(tag);
-    }
-    const percent = Math.round(100 * track.selected / total);
-    row.insertCell().append(meter(percent, `${percent}%`));
-    row.cells[1].title = `${track.selected} מתוך ${total}`;
-    const volume = row.insertCell();
-    if (track.average == null) {
-      volume.textContent = '—';
-      volume.className = 'zero';
-      volume.setAttribute('aria-label', 'לא נבחרה');
-    } else {
-      volume.append(meter(track.average, `${track.average}%`, true));
-    }
-    return row;
-  }));
-}
-
-async function refresh({ initial = false, manual = false } = {}) {
+async function refresh({ initial = false } = {}) {
   if (refreshing) return;
-  const requestedGeneration = generation;
+  const requested = generation;
   refreshing = true;
-  byId('refresh').disabled = true;
   try {
-    const response = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-    if (requestedGeneration !== generation) return;
-    if (response.status === 401) {
-      showGate(initial ? '' : 'פג תוקף הכניסה. היכנסי שוב כדי לצפות בתוצאות.');
-      return;
+    const response = await fetch(endpoint, { cache: 'no-store', headers: authHeaders(), signal: AbortSignal.timeout(10000) });
+    if (requested !== generation) return;
+    if (response.status === 401) { showGate(initial ? '' : 'פג תוקף הכניסה. היכנסי שוב.'); return; }
+    if (!response.ok) throw new Error('unavailable');
+    const text = await response.text();
+    if (requested !== generation) return;
+    const data = JSON.parse(text);
+    lastOk = Date.now();
+    byId('board').hidden = false;
+    byId('gate').hidden = byId('loading').hidden = true;
+    byId('live-dot').classList.remove('off');
+    const json = JSON.stringify(data.participants);
+    if (json !== lastJson) {
+      lastJson = json;
+      people = data.participants;
+      renderAll();
+      if (detailId && byId('detail').open) renderDetail();
     }
-    if (!response.ok) throw new Error('Results unavailable');
-    const data = await response.json();
-    if (requestedGeneration !== generation) return;
-    const wasHidden = byId('report').hidden;
-    const changed = !summary || JSON.stringify(summary) !== JSON.stringify(data);
-    summary = data;
-    byId('report').hidden = false;
-    byId('loading').hidden = byId('gate').hidden = true;
-    if (changed) renderReport();
-    if (changed || manual || byId('report-status').classList.contains('error')) {
-      setStatus('report-status', `עודכן ב־${clock.format(new Date())} · התוצאות מתעדכנות אוטומטית`);
-    }
-    if (wasHidden && !initial) byId('sort').focus();
   } catch {
-    if (requestedGeneration !== generation) return;
-    if (byId('report').hidden) showGate('אין כרגע חיבור לתוצאות. נסי להתחבר שוב.');
-    else setStatus('report-status', 'הרענון לא הצליח. מוצג העדכון האחרון שהתקבל.', true);
+    if (requested !== generation) return;
+    if (byId('board').hidden) showGate('אין כרגע חיבור לשרת. נסי שוב בעוד רגע.');
+    else byId('live-dot').classList.add('off');
   } finally {
     refreshing = false;
-    byId('refresh').disabled = false;
   }
 }
 
+function tickStatus() {
+  if (byId('board').hidden || !lastOk) return;
+  const seconds = Math.round((Date.now() - lastOk) / 1000);
+  byId('board-status').textContent = seconds < 8 ? 'מתעדכן בזמן אמת' : `עדכון אחרון לפני ${seconds} שניות · מנסה להתחבר`;
+}
+
+// ---------- events ----------
 byId('login').addEventListener('submit', async event => {
   event.preventDefault();
-  const form = event.currentTarget;
   const input = byId('code');
-  const button = form.querySelector('button');
+  const button = event.currentTarget.querySelector('button');
   button.disabled = true;
-  setStatus('login-status', 'בודק את קוד הכניסה…');
+  setStatus('login-status', 'בודקת את הקוד…');
   try {
     const response = await fetch(endpoint, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: input.value }), signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ code: input.value.trim() }), signal: AbortSignal.timeout(15000),
     });
     if (response.status === 401 || response.status === 400) {
       setStatus('login-status', 'הקוד שהוזן אינו נכון.', true);
       input.select();
-      input.focus();
     } else if (response.status === 429) {
-      setStatus('login-status', 'היו יותר מדי ניסיונות כניסה. המתיני כמה דקות ונסי שוב.', true);
+      setStatus('login-status', 'היו יותר מדי ניסיונות. המתיני כמה דקות ונסי שוב.', true);
     } else if (!response.ok) {
       setStatus('login-status', 'הכניסה אינה זמינה כרגע. נסי שוב בעוד רגע.', true);
     } else {
+      const data = await response.json().catch(() => ({}));
+      if (typeof data.token === 'string') storeToken(data.token);
+      generation += 1;
+      refreshing = false;
       input.value = '';
-      setStatus('login-status', 'טוען את התוצאות…');
-      await refresh({ manual: true });
+      setStatus('login-status', 'טוען את הלוח…');
+      await refresh();
     }
   } catch {
     setStatus('login-status', 'לא הצלחנו להתחבר. בדקי את החיבור ונסי שוב.', true);
@@ -152,23 +302,92 @@ byId('login').addEventListener('submit', async event => {
 });
 
 byId('logout').addEventListener('click', async () => {
-  const button = byId('logout');
-  button.disabled = true;
+  try { await fetch(endpoint, { method: 'DELETE', headers: authHeaders(), signal: AbortSignal.timeout(10000) }); } catch { /* still leave */ }
+  showGate();
+});
+
+byId('reset').addEventListener('click', async () => {
+  if (!confirm('למחוק את כל נתוני המשתתפות מהלוח? אי אפשר לבטל את הפעולה.')) return;
   try {
-    const response = await fetch(endpoint, { method: 'DELETE', signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw new Error('Logout failed');
-    showGate();
-    byId('code').focus();
+    const response = await fetch(`${endpoint}?scope=workshop`, { method: 'DELETE', headers: authHeaders(), signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error('failed');
+    revealed.clear();
+    lastJson = '';
+    await refresh();
   } catch {
-    setStatus('report-status', 'לא ניתן לסיים את הכניסה כרגע. נסי שוב.', true);
-  } finally {
-    button.disabled = false;
+    alert('הניקוי לא הצליח. נסי שוב.');
   }
 });
-byId('sort').addEventListener('change', renderReport);
-byId('refresh').addEventListener('click', () => refresh({ manual: true }));
-byId('present').addEventListener('click', () => changePresentation(!document.body.classList.contains('presenting')));
-window.addEventListener('keydown', event => { if (event.key === 'Escape') changePresentation(false); });
-window.setInterval(() => { if (!document.hidden && !byId('report').hidden) void refresh(); }, 8000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !byId('report').hidden) void refresh(); });
+
+byId('names').addEventListener('click', () => {
+  showAllNames = !showAllNames;
+  if (!showAllNames) revealed.clear();
+  byId('names').setAttribute('aria-pressed', String(showAllNames));
+  byId('names').textContent = showAllNames ? '🙈 הסתרת שמות' : '👁 שמות';
+  renderPeople();
+  if (byId('detail').open) renderDetail();
+});
+
+byId('present').addEventListener('click', () => {
+  const active = !document.body.classList.contains('presenting');
+  document.body.classList.toggle('presenting', active);
+  byId('present').textContent = active ? 'יציאה ממצב הקרנה' : 'מצב הקרנה';
+  if (active) {
+    showAllNames = false;
+    revealed.clear();
+    byId('names').setAttribute('aria-pressed', 'false');
+    byId('names').textContent = '👁 שמות';
+    renderPeople();
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  }
+});
+
+byId('sort').addEventListener('change', renderTrackBars);
+byId('group-play').addEventListener('click', () => { detailLooper?.stop(); groupLooper.start().catch(() => alert('לא ניתן להפעיל שמע. בדקי שהשמע במכשיר פועל.')); });
+byId('group-stop').addEventListener('click', () => groupLooper.stop());
+
+function toggleName(id) {
+  if (showAllNames) {
+    showAllNames = false;
+    byId('names').setAttribute('aria-pressed', 'false');
+    byId('names').textContent = '👁 שמות';
+    people.forEach(person => revealed.add(person.id));
+    revealed.delete(id);
+  } else if (revealed.has(id)) revealed.delete(id);
+  else revealed.add(id);
+  renderPeople();
+  if (byId('detail').open) renderDetail();
+}
+
+function openDetail(id) {
+  detailId = id;
+  renderDetail();
+  if (!byId('detail').open) byId('detail').showModal();
+}
+
+document.addEventListener('click', event => {
+  const nameButton = event.target.closest('[data-name]');
+  if (nameButton) { event.stopPropagation(); toggleName(nameButton.dataset.name); return; }
+  const card = event.target.closest('.person');
+  if (card) openDetail(card.dataset.id);
+});
+byId('people').addEventListener('keydown', event => {
+  const card = event.target.closest('.person');
+  if (card && (event.key === 'Enter' || event.key === ' ') && !event.target.closest('[data-name]')) { event.preventDefault(); openDetail(card.dataset.id); }
+});
+byId('detail-close').addEventListener('click', () => byId('detail').close());
+byId('detail').addEventListener('close', () => { detailLooper?.stop(); detailId = null; });
+byId('detail').addEventListener('click', event => { if (event.target === byId('detail')) byId('detail').close(); });
+
+window.setInterval(() => { if (!document.hidden && !byId('board').hidden) void refresh(); }, pollMs);
+window.setInterval(tickStatus, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !byId('board').hidden) void refresh(); });
+
+if (storedToken()) {
+  byId('loading').hidden = false;
+} else {
+  byId('gate').hidden = false;
+}
 void refresh({ initial: true });
