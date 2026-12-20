@@ -47,6 +47,27 @@ function driveCurve(amount) {
   return curve;
 }
 
+// iPhone: Web Audio is silenced by the ring/silent switch unless the page is a "playback" session.
+// A looping silent <audio> element (and audioSession where supported) switches it to playback.
+let silentElement;
+function unmuteIos() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older browsers */ }
+  if (silentElement) { silentElement.play().catch(() => {}); return; }
+  const rate = 8000;
+  const samples = rate / 2;
+  const bytes = new Uint8Array(44 + samples);
+  const view = new DataView(bytes.buffer);
+  const text = (offset, value) => [...value].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
+  text(0, 'RIFF'); view.setUint32(4, 36 + samples, true); text(8, 'WAVE'); text(12, 'fmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate, true); view.setUint16(32, 1, true); view.setUint16(34, 8, true);
+  text(36, 'data'); view.setUint32(40, samples, true); bytes.fill(128, 44);
+  silentElement = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })));
+  silentElement.loop = true;
+  silentElement.setAttribute('playsinline', '');
+  silentElement.play().catch(() => {});
+}
+
 export function createLooper(canvas, getTracks, onState = () => {}, onPulse = () => {}, { size = 330 } = {}) {
   const drawing = canvas.getContext('2d');
   let audio, bus, drive, reverbSend, noise, timer, frame;
@@ -216,7 +237,7 @@ export function createLooper(canvas, getTracks, onState = () => {}, onPulse = ()
   }
 
   function sound(track, time, index, load) {
-    const volume = (track.level / 100) ** 1.3;
+    const volume = track.level / 100;
     const chord = chordAt(index);
     const pattern = rhythms[track.voice];
     const position = pattern.indexOf(index);
@@ -313,12 +334,13 @@ export function createLooper(canvas, getTracks, onState = () => {}, onPulse = ()
     drive.oversample = '2x';
     drive.curve = driveCurve(0);
     const master = audio.createGain();
-    master.gain.value = 0.9;
+    master.gain.value = 2.1;
     const limiter = audio.createDynamicsCompressor();
-    limiter.threshold.value = -14;
-    limiter.ratio.value = 6;
-    limiter.attack.value = 0.004;
-    limiter.release.value = 0.2;
+    limiter.threshold.value = -8;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 4;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.15;
     bus.connect(drive).connect(master).connect(limiter).connect(audio.destination);
 
     // Small generated room reverb.
@@ -343,6 +365,7 @@ export function createLooper(canvas, getTracks, onState = () => {}, onPulse = ()
     if (playing || starting) return;
     starting = true;
     try {
+      unmuteIos();
       if (!audio) build();
       // iOS: a silent buffer started inside the tap unlocks audio even when resume() is slow.
       const unlock = audio.createBufferSource();
